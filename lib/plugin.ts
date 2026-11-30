@@ -139,6 +139,17 @@ export async function deployDir(context: string): Promise<string> {
   return dir;
 }
 
+/**
+ * The deployment's services: spec.service, then spec.sameImage, the other services that run its image (a worker,
+ * a one-shot migration) and are pinned, started and stopped with it.
+ */
+export async function deployedServices(context: string): Promise<string[]> {
+  const service = await get(`${context}/deployment`, "spec.service");
+  const same = await readValue(wannabeDir, `${context}/deployment`, "spec.sameImage");
+  const others = same === undefined ? [] : Array.isArray(same) ? same.map(String) : [String(same)];
+  return [service, ...others];
+}
+
 /** The root of the git repository holding a directory. */
 export function repoRoot(dir: string): string {
   const result = capture(["git", "-C", dir, "rev-parse", "--show-toplevel"]);

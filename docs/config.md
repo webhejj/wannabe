@@ -185,6 +185,7 @@ spec:
 | `spec.files`                   | `pinned`, `committed`                  | The files in `dir` whose `image:` line a release rewrites, and that `committed` commits                               |
 | `spec.remoteDir`               | `synced`, `pulled`, `running`, `stopped`, `ready` | Where `dir` is copied to on the host                                                                                  |
 | `spec.service`                 | `pinned`, `pulled`, `running`, `stopped`, `ready` | The compose service                                                                                                   |
+| `spec.sameImage`               | `pinned`, `running`, `stopped`         | Optional: other services that run the service's image (a worker, a one-shot migration), pinned, started and stopped with it. `pinned` refuses one that runs another image |
 | `spec.readiness`               | `ready`                                | A URL polled **on the host** until it answers                                                                         |
 | `spec.readinessTimeoutSeconds` | `ready`                                | How long to wait; 180 when left out                                                                                   |
 
