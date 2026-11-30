@@ -4,7 +4,7 @@ Desired-state operations without a cluster: say what you want to be true of an e
 like Kubernetes' model — a context per environment, small typed resources, a plugin per command.
 
 ```bash
-wannabe released --to test                    # gradle built, docker pushed, deployment pinned
+wannabe released --to test                    # gradle built (if any), docker pushed, deployment pinned
 wannabe deployed --to test                    # deployment synced, pulled, running, ready
 wannabe deployment committed --to test --push # once test is verified
 wannatry deployed --to test                   # the same, as a dry run
@@ -24,8 +24,8 @@ gives each operation a small command that reads them. It borrows Kubernetes' sha
 resources, plugins — so the configuration and the habits carry over if the application moves to a cluster.
 [docs/design.md](docs/design.md) has the reasoning, and the tools weighed against it.
 
-**Status: early.** It runs one application's releases and test deployments: a Gradle build, an image pushed with
-Jib, Docker Compose on a host reached over ssh, and the app and its database on the developer's computer. Command names and the configuration may still change.
+**Status: early.** It runs a few applications' releases and test deployments: a Gradle build and an image pushed with
+Jib, or an image built from a Dockerfile with `docker buildx`, Docker Compose on a host reached over ssh, and the app and its database on the developer's computer. Command names and the configuration may still change.
 
 ## Install
 
@@ -51,7 +51,7 @@ A project keeps its configuration in `.wannabe/` at its root, found by walking u
 ```
 .wannabe/
   gradle.yaml          # which Gradle tasks gradle built, cleaned and tested run
-  docker.yaml          # which Gradle tasks build and push the image, and the secrets to sign in with
+  docker.yaml          # how the image is built and pushed (Gradle tasks or a Dockerfile), and the secrets to sign in with
   secrets.yaml         # the names of the secrets the project needs (never their values)
   local/
     context.yaml       # where the app is reached on this computer
