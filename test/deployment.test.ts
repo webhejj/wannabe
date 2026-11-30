@@ -104,3 +104,54 @@ describe("deployment committed", () => {
     expect(run.stderr).toContain("has no host");
   });
 });
+
+describe("spec.sameImage", () => {
+  const SHARED = [
+    "services:",
+    "  app:",
+    "    image: registry.example.com/app:1",
+    "  worker:",
+    "    image: registry.example.com/app:1",
+    "  migrate:",
+    "    image: registry.example.com/app:1",
+    "  db:",
+    "    image: postgres:16",
+    "",
+  ].join("\n");
+
+  function shared(sameImage = "[worker, migrate]") {
+    const { project, infra } = setup();
+    writeFileSync(join(infra, "test/app/compose.yml"), SHARED);
+    write(project, {
+      ".wannabe/test/context.yaml": "kind: Context\nspec:\n  endpoints:\n    host: deploy@test-host\n",
+      ".wannabe/test/deployment.yaml":
+        "kind: Deployment\nspec:\n  dir: ../infra/test/app\n  files: [compose.yml]\n  service: app\n" +
+        `  sameImage: ${sameImage}\n  remoteDir: /opt/app\n  readiness: http://x\n`,
+    });
+    return { project, infra };
+  }
+
+  test("pinned pins the service and the ones running its image, and nothing else", () => {
+    const { project, infra } = shared();
+    expect(wannabe(project, ["deployment", "pinned", "--to", "test", "--tag", "2"]).code).toBe(0);
+    const compose = readFileSync(join(infra, "test/app/compose.yml"), "utf8");
+    expect(compose.match(/app:2/g)?.length).toBe(3);
+    expect(compose).toContain("postgres:16");
+  });
+
+  test("pinned refuses a same-image service that runs another image", () => {
+    const { project, infra } = shared("[worker, db]");
+    const run = wannabe(project, ["deployment", "pinned", "--to", "test", "--tag", "2"]);
+    expect(run.code).toBe(1);
+    expect(run.stderr).toContain("db runs postgres:16");
+    expect(readFileSync(join(infra, "test/app/compose.yml"), "utf8")).not.toContain("app:2");
+  });
+
+  test("running and stopped act on all of them", () => {
+    const { project } = shared();
+    const up = wannabe(project, ["deployment", "running", "--to", "test", "--dry-run"]);
+    expect(up.stderr).toContain("docker compose up -d 'app' 'worker' 'migrate'");
+    const stop = wannabe(project, ["deployment", "stopped", "--to", "test", "--dry-run"]);
+    expect(stop.stderr).toContain("docker compose stop 'app' 'worker' 'migrate'");
+  });
+});

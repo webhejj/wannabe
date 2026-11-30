@@ -1,22 +1,27 @@
 #!/usr/bin/env bun
 // wannabe: --to <context> [--tag <tag>] [--dry-run] — pin the deployment's image to a tag, the last build's by default
 //
-// Rewrites the image of spec.service in the context's deployment files (spec.dir, spec.files). The image name
+// Rewrites the image of spec.service, and of spec.sameImage, in the context's deployment files (spec.dir, spec.files). The image name
 // comes from the compose file, the tag from the last build (docker pushed, Jib or Dockerfile), or --tag. Refuses when the last build was of
 // another image, and when the infra repo is behind its upstream. Local only: nothing is synced or committed.
 import { join } from "node:path";
 import { lastBuild, tagOf, withoutTag } from "../../lib/image.ts";
-import { deployDir, die, get, getList, parseArgs, requireUpToDate, say } from "../../lib/plugin.ts";
+import { deployDir, deployedServices, die, getList, parseArgs, requireUpToDate, say } from "../../lib/plugin.ts";
 import { pinImage, serviceImage } from "../../lib/compose.ts";
 
 const args = parseArgs(process.argv.slice(2), { options: ["--tag"] });
 const dir = await deployDir(args.context);
-const service = await get(`${args.context}/deployment`, "spec.service");
+const [service, ...others] = await deployedServices(args.context);
 const files = await getList(`${args.context}/deployment`, "spec.files");
 
-const current = serviceImage(await Bun.file(join(dir, files[0])).text(), service);
+const first = await Bun.file(join(dir, files[0])).text();
+const current = serviceImage(first, service);
 if (!current) die(1, `no image for service ${service} in ${join(dir, files[0])}`);
 const image = withoutTag(current);
+for (const other of others) {
+  const its = serviceImage(first, other);
+  if (!its || withoutTag(its) !== image) die(1, `spec.sameImage: ${other} runs ${its ?? "no image"}, not ${image}, in ${join(dir, files[0])}`);
+}
 
 let tag = args.values["--tag"];
 if (!tag) {
@@ -34,8 +39,13 @@ for (const file of files) {
   const path = join(dir, file);
   const source = Bun.file(path);
   if (!(await source.exists())) die(1, `${path} does not exist`);
-  const before = await source.text();
-  const { text, changed } = pinImage(before, service, `${image}:${tag}`);
+  let text = await source.text();
+  const changed: { before: string; after: string }[] = [];
+  for (const each of [service, ...others]) {
+    const pinned = pinImage(text, each, `${image}:${tag}`);
+    text = pinned.text;
+    changed.push(...pinned.changed);
+  }
   if (changed.length === 0) {
     say(`${file}: no change (already ${tag}, or no image for ${service})`);
   } else if (args.dryRun) {
