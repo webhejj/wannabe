@@ -2,11 +2,15 @@
 // wannabe: --to <context> [--ignore-uncommitted] [--dry-run] — gradle built, docker pushed, deployment pinned
 //
 // Runs the release steps in order, stopping at the first that fails and naming it:
-// gradle built, docker pushed, deployment pinned. Nothing on any host changes;
+// gradle built, docker pushed, deployment pinned. A project without .wannabe/gradle.yaml, such as one whose
+// Dockerfile does the build, skips gradle built. Nothing on any host changes;
 // the deployment's files in the infra repo end up pointing at the new image.
-import { parseArgs, step } from "../lib/plugin.ts";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { parseArgs, say, step, wannabeDir } from "../lib/plugin.ts";
 
 const args = parseArgs(process.argv.slice(2), { flags: ["--ignore-uncommitted"] });
-await step("gradle", "built");
+if (existsSync(join(wannabeDir, "gradle.yaml"))) await step("gradle", "built");
+else say("── no .wannabe/gradle.yaml: skipping gradle built");
 await step("docker", "pushed", ...args.flags);
 await step("deployment", "pinned", "--to", args.context);
