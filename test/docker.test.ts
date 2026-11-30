@@ -93,6 +93,14 @@ describe("docker pushed from a Dockerfile", () => {
     expect(run.stderr).toContain("not both");
   });
 
+  test("released skips gradle built without .wannabe/gradle.yaml", () => {
+    const { project, infra, env } = setup();
+    const released = wannabe(project, ["released", "--to", "test"], "wannabe", env);
+    expect(released.code).toBe(0);
+    expect(released.stderr).toContain("skipping gradle built");
+    expect(readFileSync(join(infra, "test/app/compose.yml"), "utf8")).toContain(`app:${released.stdout.trim()}`);
+  });
+
   test("the newer of the Jib and the Dockerfile record is the last build", () => {
     const { project, infra, env } = setup();
     write(project, { ".wannabe/.state/image.json": JSON.stringify({ image: "registry.example.com/app:old", imagePushed: true }) });
