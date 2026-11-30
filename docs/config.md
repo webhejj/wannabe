@@ -205,11 +205,26 @@ spec:
     passwordSecret: registry-token
 ```
 
+Or, for a project whose Dockerfile does the build (a Python or Node application, say), instead of `pushTasks`:
+
+```yaml
+spec:
+  dockerfile: docker/Dockerfile   # relative to the project
+  image: registry.example.com/my-app
+  context: .                      # optional, the project by default
+  platform: linux/amd64           # optional; set it when the host's architecture differs from this computer's
+  buildArgs:                      # optional
+    INSTALL_AZURE: "true"
+```
+
 | Field                         | Used by         | Meaning                                                                                                                                                                                                  |
 |-------------------------------|-----------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `spec.pushTasks`              | `docker pushed` | Gradle tasks that build and push the image. They must write `build/jib-image.json`, as Jib does, from which the image and its tag are read                                                               |
+| `spec.dockerfile`             | `docker pushed` | Instead of `pushTasks`: the Dockerfile `docker buildx build --push` builds. The tag is the time of the build, `YYYYMMDD_HHMMSS`, and the image carries the commit as its `org.opencontainers.image.revision` label. After the push wannabe checks the registry has the image, and records it in `.wannabe/.state/image.json` for `deployment pinned` |
+| `spec.image`                  | `docker pushed` | With `dockerfile`: the image to push, without a tag                                                                                                                                                       |
+| `spec.context`, `spec.platform`, `spec.buildArgs` | `docker pushed` | With `dockerfile`: the build context (the project by default), `--platform`, and `--build-arg` name to value                                                                                              |
 | `spec.registry.host`          | `docker pushed` | The registry to sign in to. Without `spec.registry`, the push uses the Docker login already on the computer                                                                                              |
-| `spec.registry.usernameSecret`, `passwordSecret` | `docker pushed` | The names of two [secrets](#secrets), not their values. The push signs in with them from a scratch Docker configuration, which holds the user's own configuration too and is removed afterwards |
+| `spec.registry.usernameSecret`, `passwordSecret` | `docker pushed` | The names of two [secrets](#secrets), not their values. The push signs in with them from a scratch Docker configuration, which holds the user's own configuration too and is removed afterwards. For a Dockerfile build it leaves out the user's `credsStore`, which the docker command would ask first, and links the user's contexts, plugins and builders |
 
 ## GradleBuild
 
