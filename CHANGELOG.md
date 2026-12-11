@@ -27,3 +27,9 @@ First version, used for one application's releases and test deployments.
   `deployment running`; like the other deployment commands, a context without a host answers 3.
 - `database sql applied` · `package applied`: SQL files in the order given, or a directory's in file-name order, each with
   `ON_ERROR_STOP=1`, stopping at the first failing file and naming the ones not run.
+- `docker pushed` builds from a Dockerfile when `.wannabe/docker.yaml` has `spec.dockerfile` and `spec.image`
+  instead of `spec.pushTasks`: `docker buildx build --push` with a `YYYYMMDD_HHMMSS` tag and the commit as a label,
+  checked in the registry afterwards and recorded in `.wannabe/.state/image.json`. `deployment pinned` takes the
+  newer of that record and Jib's, and `released` skips `gradle built` in a project without `.wannabe/gradle.yaml`.
+- `spec.sameImage` in deployment.yaml: other services that run the service's image (a worker, a one-shot
+  migration), which `deployment pinned` pins and `running` and `stopped` start and stop with it.

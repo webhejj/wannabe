@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { scratch, wannabe } from "./helpers.ts";
+import { git, scratch, wannabe } from "./helpers.ts";
 
 const SECRETS = `kind: Secrets
 spec:
@@ -115,6 +115,34 @@ echo '{"image":"registry.example.com/app:7","imagePushed":true}' > build/jib-ima
     expect(seen.credHelpers).toEqual({ "x.io": "keep" });
     expect(existsSync(readFileSync(join(dir, "seen.dir"), "utf8").trim())).toBe(false);
     expect(run.stderr).not.toContain("pw");
+  });
+
+  test("for a Dockerfile build, leaves out the credsStore and links the docker command's own directories", () => {
+    const dir = scratch({
+      ".wannabe/docker.yaml": DOCKER.replace("pushTasks: [jib]", "dockerfile: Dockerfile\n  image: registry.example.com/app"),
+      Dockerfile: "FROM scratch\n",
+    });
+    git(dir, "init", "-q");
+    git(dir, "add", ".");
+    git(dir, "commit", "-q", "-m", "app");
+    // A stand-in for docker: keeps what the docker command would read.
+    const bin = scratch({
+      docker: `#!/bin/sh\ncp "$DOCKER_CONFIG/config.json" "${dir}/seen.json"\nls "$DOCKER_CONFIG" > "${dir}/seen.ls"\n`,
+    });
+    const own = scratch({ "config.json": JSON.stringify({ credsStore: "desktop", currentContext: "x" }), "contexts/meta/x": "", "cli-plugins/docker-buildx": "" });
+    const run = wannabe(dir, ["docker", "pushed"], "wannabe", {
+      PATH: `${bin}:${process.env.PATH}`,
+      DOCKER_CONFIG: own,
+      WANNABE_SECRET_REG_USER: "alice",
+      WANNABE_SECRET_REG_PASS: "pw",
+    });
+    expect(run.code).toBe(0);
+    const seen = JSON.parse(readFileSync(join(dir, "seen.json"), "utf8"));
+    expect(seen.credsStore).toBeUndefined();
+    expect(seen.currentContext).toBe("x");
+    expect(Buffer.from(seen.auths["registry.example.com"].auth, "base64").toString()).toBe("alice:pw");
+    expect(readFileSync(join(dir, "seen.ls"), "utf8")).toContain("contexts");
+    expect(readFileSync(join(dir, "seen.ls"), "utf8")).toContain("cli-plugins");
   });
 
   test("a missing secret stops the push and says how to store it", () => {
