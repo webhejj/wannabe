@@ -1,39 +1,42 @@
 #!/usr/bin/env bun
-// wannabe: [--ignore-uncommitted] [--dry-run] — build and push the image; prints the tag
+// wannabe: [--ignore-uncommitted] [--dry-run] — push the image to the registry, building it first when there is no local build; prints the tag
 //
-// Builds the image one of two ways, as .wannabe/docker.yaml says:
-// - spec.pushTasks: runs those Gradle tasks (e.g. jib), then reads the image and tag back from
-//   build/jib-image.json and fails unless the image was pushed.
-// - spec.dockerfile: docker buildx build of that Dockerfile, pushed as spec.image with a timestamp tag
-//   (YYYYMMDD_HHMMSS) and the commit as its org.opencontainers.image.revision label; then checks the
-//   registry has it, and records it in .wannabe/.state/image.json for deployment pinned.
-// Refuses uncommitted changes, since the image records the commit it was built from;
+// When docker built has built the current commit into this computer's Docker, pushes that image with docker push.
+// Otherwise builds and pushes in one step, as .wannabe/docker.yaml says:
+// - spec.pushTasks: runs those Gradle tasks (e.g. jib), then reads the image back from build/jib-image.json and
+//   fails unless the image was pushed.
+// - spec.dockerfile: docker buildx build --push of that Dockerfile, then checks the registry has it.
+// Either way records the image in .wannabe/.state/image.json for deployment pinned.
+// The registry is the one the image's name says (registry.example.com/app). With spec.push: false in docker.yaml
+// there is no registry: answers 3, and deployment pulled copies the image to the host over ssh instead.
+// A build refuses uncommitted changes, since the image records the commit it was built from;
 // --ignore-uncommitted builds anyway, for changes that do not go into the image.
 // When .wannabe/docker.yaml has spec.registry, signs in with the secrets it names (see 'wannabe helped secret'),
-// for this push only; otherwise the build uses the Docker login already on the computer.
+// for this push only; otherwise the push uses the Docker login already on the computer.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { readValue } from "../../src/config.ts";
-import { recordBuild, tagOf } from "../../lib/image.ts";
-import { capture, die, get, getList, getOptional, parseArgs, projectDir, run, say, wannabeDir } from "../../lib/plugin.ts";
+import { builder, dockerfileBuild, headRevision, lastBuild, pushes, recordBuild, requireCommitted, requireRegistryOf, tagOf } from "../../lib/image.ts";
+import { capture, die, get, getList, getOptional, parseArgs, projectDir, run, say } from "../../lib/plugin.ts";
 import { registryConfig } from "../../lib/registry.ts";
 import { getSecret } from "../../lib/secret.ts";
 
 const args = parseArgs(process.argv.slice(2), { context: "none", flags: ["--ignore-uncommitted"] });
+if (!(await pushes())) die(3, "spec.push is false in .wannabe/docker.yaml: no registry; deployment pulled copies the image over ssh");
+const build = await builder();
+// A Jib build needs no commit, as before; a Dockerfile build labels the image with it.
+const revision = capture(["git", "rev-parse", "HEAD"]).stdout.trim() || undefined;
 
-const pushTasks = await readValue(wannabeDir, "docker", "spec.pushTasks");
-const dockerfile = await getOptional("docker", "spec.dockerfile");
-if (pushTasks !== undefined && dockerfile) die(1, "spec.pushTasks or spec.dockerfile in .wannabe/docker.yaml, not both");
-if (pushTasks === undefined && !dockerfile) die(1, "no spec.pushTasks or spec.dockerfile in .wannabe/docker.yaml");
-
-const uncommitted = capture(["git", "status", "--porcelain", "--untracked-files=no"]).stdout.trim();
-if (uncommitted) {
-  say(uncommitted);
-  if (!args.flags.has("--ignore-uncommitted")) {
-    die(1, "uncommitted changes; commit them, or check they do not go into the image and pass --ignore-uncommitted");
-  }
-  say("Building anyway (--ignore-uncommitted): the image's commit does not fully describe it");
+// The local build of this commit, if docker built made one and it is still in Docker.
+const last = await lastBuild();
+const local =
+  last && !last.pushed && revision && last.revision === revision && capture(["docker", "image", "inspect", last.image]).code === 0 ? last : undefined;
+if (last && !last.pushed && !local) say(`The last local build, ${last.image}, is not of the current commit or is gone; building again`);
+if (!local && build.kind === "jib" && !(await getOptional("docker", "spec.pushTasks"))) {
+  die(1, "no local build of this commit to push, and no spec.pushTasks in .wannabe/docker.yaml; run wannabe docker built");
 }
+
+if (local) await requireRegistryOf(local.image);
+else if (build.kind === "dockerfile") await requireRegistryOf(await get("docker", "spec.image"));
 
 const registry = await getOptional("docker", "spec.registry.host");
 if (registry) {
@@ -42,54 +45,32 @@ if (registry) {
   if (!usernameSecret || !passwordSecret) die(1, "spec.registry needs usernameSecret and passwordSecret in .wannabe/docker.yaml");
   if (args.dryRun) say(`dry run: would sign in to ${registry} with the secrets '${usernameSecret}' and '${passwordSecret}'`);
   else {
-    const options = { dockerCli: Boolean(dockerfile) };
+    // Jib reads only the auths; the docker command needs its own directories and no credsStore.
+    const options = { dockerCli: Boolean(local) || build.kind === "dockerfile" };
     process.env.DOCKER_CONFIG = registryConfig(registry, await getSecret(usernameSecret), await getSecret(passwordSecret), options);
     say(`Signing in to ${registry} with the secrets '${usernameSecret}' and '${passwordSecret}' for this push`);
   }
 }
 
-if (dockerfile) await dockerfileBuild(dockerfile);
-else await jibBuild();
+if (local) await pushLocal(local.image);
+else if (build.kind === "dockerfile") await dockerfileBuildAndPush(build.dockerfile);
+else await jibBuildAndPush();
 
-async function jibBuild(): Promise<void> {
-  const gradlew = existsSync(join(projectDir, "gradlew")) ? "./gradlew" : "gradle";
-  await run([gradlew, ...(await getList("docker", "spec.pushTasks"))]);
-
-  const output = Bun.file(join(projectDir, "build", "jib-image.json"));
-  if (!(await output.exists())) die(1, "no build/jib-image.json; has the image been built?");
-  const image = await output.json();
-  if (!args.dryRun && image.imagePushed !== true) die(1, `the build did not push ${image.image}`);
-  console.log(tagOf(String(image.image)));
+async function pushLocal(image: string): Promise<void> {
+  say(`Pushing the local build ${image}`);
+  await run(["docker", "push", image]);
+  if (args.dryRun) say(`dry run: would record ${image} as pushed`);
+  else recordBuild({ ...local!, pushed: true });
+  console.log(tagOf(image));
 }
 
-async function dockerfileBuild(dockerfile: string): Promise<void> {
-  const image = await get("docker", "spec.image");
-  if (/:[^:/]*$/.test(image)) die(1, `spec.image is ${image}; give it without a tag, wannabe picks the tag`);
-  if (!existsSync(join(projectDir, dockerfile))) die(1, `no ${dockerfile} in ${projectDir}`);
-  const context = (await getOptional("docker", "spec.context")) ?? ".";
-  const platform = await getOptional("docker", "spec.platform");
-  const buildArgs = await readValue(wannabeDir, "docker", "spec.buildArgs");
-  if (buildArgs !== undefined && (typeof buildArgs !== "object" || Array.isArray(buildArgs))) {
-    die(1, "spec.buildArgs in .wannabe/docker.yaml must be a mapping of name to value");
-  }
-
-  const revision = capture(["git", "rev-parse", "HEAD"]).stdout.trim();
-  if (!revision) die(1, `${projectDir} has no commit to label the image with`);
-  const now = new Date();
-  const pad = (n: number) => String(n).padStart(2, "0");
-  const tag = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
-  const reference = `${image}:${tag}`;
-
-  const command = ["docker", "buildx", "build", "--file", dockerfile, "--tag", reference];
-  command.push("--label", `org.opencontainers.image.revision=${revision}`, "--label", `org.opencontainers.image.created=${now.toISOString()}`);
-  if (platform) command.push("--platform", platform);
-  for (const [name, value] of Object.entries((buildArgs ?? {}) as Record<string, unknown>)) command.push("--build-arg", `${name}=${value}`);
-  command.push("--push", context);
+async function dockerfileBuildAndPush(dockerfile: string): Promise<void> {
+  requireCommitted(args.flags.has("--ignore-uncommitted"));
+  const { command, reference, platform } = await dockerfileBuild(dockerfile, headRevision(), "--push");
   await run(command);
-
   if (args.dryRun) {
     say(`dry run: would check the registry has ${reference} and record it for deployment pinned`);
-    console.log(tag);
+    console.log(tagOf(reference));
     return;
   }
   const inspected = capture(["docker", "buildx", "imagetools", "inspect", reference]);
@@ -97,6 +78,19 @@ async function dockerfileBuild(dockerfile: string): Promise<void> {
     say(inspected.stderr.trim());
     die(1, `the build did not push ${reference}`);
   }
-  recordBuild({ image: reference, imagePushed: true });
-  console.log(tag);
+  recordBuild({ image: reference, pushed: true, revision: headRevision(), ...(platform ? { platform } : {}) });
+  console.log(tagOf(reference));
+}
+
+async function jibBuildAndPush(): Promise<void> {
+  requireCommitted(args.flags.has("--ignore-uncommitted"));
+  const gradlew = existsSync(join(projectDir, "gradlew")) ? "./gradlew" : "gradle";
+  await run([gradlew, ...(await getList("docker", "spec.pushTasks"))]);
+
+  const output = Bun.file(join(projectDir, "build", "jib-image.json"));
+  if (!(await output.exists())) die(1, "no build/jib-image.json; has the image been built?");
+  const image = await output.json();
+  if (!args.dryRun && image.imagePushed !== true) die(1, `the build did not push ${image.image}`);
+  if (!args.dryRun) recordBuild({ image: String(image.image), pushed: true, revision });
+  console.log(tagOf(String(image.image)));
 }

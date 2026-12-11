@@ -15,7 +15,7 @@ cluster.
 
 What runs in a context is described by **resources**: small YAML documents, one per file, each with a `kind`.
 A `Deployment` says where the compose files are and how the service is checked; a `DockerImage` how the image is
-pushed; a `GradleBuild` which Gradle tasks do what. [config.md](config.md) lists them.
+built and pushed; a `GradleBuild` which Gradle tasks do what. [config.md](config.md) lists them.
 
 Keeping them small and typed, instead of one configuration file, is what lets commands stay independent: each
 reads the kinds it needs and nothing else, and a kind can change shape without touching the others.
@@ -26,6 +26,7 @@ Commands come in groups, named after what they act on, and say the state wanted:
 
 ```bash
 wannabe gradle built
+wannabe docker built
 wannabe docker pushed
 wannabe deployment pinned --to test
 wannabe deployment synced --to test
@@ -39,7 +40,8 @@ cause, run the failed step again, carry on.
 ## Shortcuts
 
 `wannabe released` and `wannabe deployed` run a sequence of steps and stop at the first that fails, naming it.
-They add nothing the steps do not; they save typing when nothing goes wrong. Committing a deployment is left out
+They add nothing the steps do not; they save typing when nothing goes wrong. A step that answers 3, nothing to do
+here, is skipped: a project without Gradle skips `gradle built`, an image that is never pushed `docker pushed`. Committing a deployment is left out
 of `deployed` on purpose: it records that the environment was verified, which a script cannot know.
 
 ## Three names

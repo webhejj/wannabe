@@ -93,20 +93,147 @@ describe("docker pushed from a Dockerfile", () => {
     expect(run.stderr).toContain("not both");
   });
 
-  test("released skips gradle built without .wannabe/gradle.yaml", () => {
-    const { project, infra, env } = setup();
+  test("released builds, pushes the local build, and pins it, skipping gradle built without .wannabe/gradle.yaml", () => {
+    const { project, infra, env, log } = setup();
     const released = wannabe(project, ["released", "--to", "test"], "wannabe", env);
     expect(released.code).toBe(0);
-    expect(released.stderr).toContain("skipping gradle built");
-    expect(readFileSync(join(infra, "test/app/compose.yml"), "utf8")).toContain(`app:${released.stdout.trim()}`);
+    expect(released.stderr).toContain("skipped: wannabe gradle built");
+    const tag = released.stdout.trim().split("\n").at(-1)!;
+    const lines = readFileSync(log, "utf8").trim().split("\n");
+    expect(lines[0]).toEndWith("--load .");
+    expect(lines).toContain(`push registry.example.com/app:${tag}`);
+    expect(lines.some((line) => line.includes("--push"))).toBe(false);
+    expect(readFileSync(join(infra, "test/app/compose.yml"), "utf8")).toContain(`app:${tag}`);
+    expect(JSON.parse(readFileSync(join(project, ".wannabe/.state/image.json"), "utf8")).pushed).toBe(true);
+  });
+});
+
+describe("docker built", () => {
+  test("loads the image into Docker and records it as not pushed, with its commit and platform", () => {
+    const { project, env, log } = setup(
+      "kind: DockerImage\nspec:\n  dockerfile: docker/Dockerfile\n  image: registry.example.com/app\n  platform: linux/amd64\n",
+    );
+    const built = wannabe(project, ["docker", "built"], "wannabe", env);
+    expect(built.code).toBe(0);
+    const tag = built.stdout.trim();
+    const [build, inspect] = readFileSync(log, "utf8").trim().split("\n");
+    expect(build).toEndWith("--platform linux/amd64 --load .");
+    expect(inspect).toBe(`image inspect registry.example.com/app:${tag}`);
+    expect(JSON.parse(readFileSync(join(project, ".wannabe/.state/image.json"), "utf8"))).toEqual({
+      image: `registry.example.com/app:${tag}`,
+      pushed: false,
+      revision: git(project, "rev-parse", "HEAD"),
+      platform: "linux/amd64",
+    });
   });
 
-  test("the newer of the Jib and the Dockerfile record is the last build", () => {
+  test("a Jib project with only spec.pushTasks has no local build: answers 3", () => {
+    const { project, env } = setup("kind: DockerImage\nspec:\n  pushTasks: [jib]\n");
+    const built = wannabe(project, ["docker", "built"], "wannabe", env);
+    expect(built.code).toBe(3);
+    expect(built.stderr).toContain("no spec.buildTasks");
+  });
+
+  test("docker pushed builds again when the local build is of another commit", () => {
+    const { project, env, log } = setup();
+    expect(wannabe(project, ["docker", "built"], "wannabe", env).code).toBe(0);
+    write(project, { "docker/Dockerfile": "FROM scratch\nLABEL x=y\n" });
+    git(project, "commit", "-q", "-am", "change");
+    const pushed = wannabe(project, ["docker", "pushed"], "wannabe", env);
+    expect(pushed.code).toBe(0);
+    expect(pushed.stderr).toContain("is not of the current commit");
+    expect(readFileSync(log, "utf8").trim().split("\n").at(-2)).toEndWith("--push .");
+  });
+});
+
+describe("the last build", () => {
+  test("wannabe's record wins over Jib's, which stands in when there is no record", () => {
     const { project, infra, env } = setup();
-    write(project, { ".wannabe/.state/image.json": JSON.stringify({ image: "registry.example.com/app:old", imagePushed: true }) });
-    Bun.sleepSync(20);
-    write(project, { "build/jib-image.json": JSON.stringify({ image: "registry.example.com/app:new", imagePushed: true }) });
+    write(project, { "build/jib-image.json": JSON.stringify({ image: "registry.example.com/app:jib", imagePushed: true }) });
     expect(wannabe(project, ["deployment", "pinned", "--to", "test"], "wannabe", env).code).toBe(0);
-    expect(readFileSync(join(infra, "test/app/compose.yml"), "utf8")).toContain("app:new");
+    expect(readFileSync(join(infra, "test/app/compose.yml"), "utf8")).toContain("app:jib");
+
+    write(project, { ".wannabe/.state/image.json": JSON.stringify({ image: "registry.example.com/app:ours", pushed: true }) });
+    expect(wannabe(project, ["deployment", "pinned", "--to", "test"], "wannabe", env).code).toBe(0);
+    expect(readFileSync(join(infra, "test/app/compose.yml"), "utf8")).toContain("app:ours");
+  });
+
+  test("pinned refuses a build the registry lacks, unless the image is never pushed", () => {
+    const { project, infra, env } = setup();
+    write(project, { ".wannabe/.state/image.json": JSON.stringify({ image: "registry.example.com/app:local", pushed: false }) });
+    const refused = wannabe(project, ["deployment", "pinned", "--to", "test"], "wannabe", env);
+    expect(refused.code).toBe(1);
+    expect(refused.stderr).toContain("is not in the registry yet");
+
+    const docker = readFileSync(join(project, ".wannabe/docker.yaml"), "utf8");
+    write(project, { ".wannabe/docker.yaml": docker + "  push: false\n" });
+    expect(wannabe(project, ["deployment", "pinned", "--to", "test"], "wannabe", env).code).toBe(0);
+    expect(readFileSync(join(infra, "test/app/compose.yml"), "utf8")).toContain("app:local");
+  });
+});
+
+describe("the registry", () => {
+  test("docker pushed refuses an image whose registry is not the one spec.registry signs in to", () => {
+    const { project, env, log } = setup(
+      "kind: DockerImage\nspec:\n  dockerfile: docker/Dockerfile\n  image: ghcr.io/me/app\n" +
+        "  registry:\n    host: registry.example.com\n    usernameSecret: u\n    passwordSecret: p\n",
+    );
+    const pushed = wannabe(project, ["docker", "pushed"], "wannabe", env);
+    expect(pushed.code).toBe(1);
+    expect(pushed.stderr).toContain("ghcr.io/me/app goes to ghcr.io, but spec.registry.host in .wannabe/docker.yaml signs in to registry.example.com");
+    expect(existsSync(log)).toBe(false);
+  });
+});
+
+describe("an image that is never pushed (spec.push: false)", () => {
+  function noRegistry() {
+    const s = setup("kind: DockerImage\nspec:\n  dockerfile: docker/Dockerfile\n  image: mailroom\n  push: false\n");
+    write(s.infra, { "test/app/compose.yml": "services:\n  app:\n    image: mailroom:1\n" });
+    git(s.infra, "commit", "-q", "-am", "mailroom");
+    git(s.infra, "push", "-q");
+    write(s.project, { ".wannabe/test/context.yaml": "kind: Context\nspec:\n  endpoints:\n    host: deploy@proton\n" });
+    git(s.project, "commit", "-q", "-am", "proton");
+    return s;
+  }
+
+  test("docker pushed answers 3", () => {
+    const { project, env } = noRegistry();
+    const pushed = wannabe(project, ["docker", "pushed"], "wannabe", env);
+    expect(pushed.code).toBe(3);
+    expect(pushed.stderr).toContain("spec.push is false");
+  });
+
+  test("released builds and pins, and pushes nothing", () => {
+    const { project, infra, env, log } = noRegistry();
+    const released = wannabe(project, ["released", "--to", "test"], "wannabe", env);
+    expect(released.code).toBe(0);
+    expect(released.stderr).toContain("skipped: wannabe docker pushed");
+    const tag = released.stdout.trim().split("\n").at(-1)!;
+    expect(readFileSync(log, "utf8")).not.toContain("push");
+    expect(readFileSync(join(infra, "test/app/compose.yml"), "utf8")).toContain(`mailroom:${tag}`);
+  });
+
+  test("pulled copies the pinned image over ssh", () => {
+    const { project, env } = noRegistry();
+    const pulled = wannabe(project, ["deployment", "pulled", "--to", "test", "--dry-run"], "wannabe", env);
+    expect(pulled.code).toBe(0);
+    expect(pulled.stderr).toContain("docker save 'mailroom:1' | gzip | ssh 'deploy@proton' 'gunzip | docker load'");
+  });
+
+  test("pulled for an image in a registry still runs docker compose pull", () => {
+    const { project, env } = noRegistry();
+    const docker = readFileSync(join(project, ".wannabe/docker.yaml"), "utf8");
+    write(project, { ".wannabe/docker.yaml": docker.replace("push: false", "push: true") });
+    const pulled = wannabe(project, ["deployment", "pulled", "--to", "test", "--dry-run"], "wannabe", env);
+    expect(pulled.stderr).toContain("docker compose pull 'app'");
+  });
+
+  test("refuses a spec.push that is not true or false", () => {
+    const { project, env } = noRegistry();
+    const docker = readFileSync(join(project, ".wannabe/docker.yaml"), "utf8");
+    write(project, { ".wannabe/docker.yaml": docker.replace("push: false", "push: never") });
+    const pushed = wannabe(project, ["docker", "pushed"], "wannabe", env);
+    expect(pushed.code).toBe(1);
+    expect(pushed.stderr).toContain("true or false");
   });
 });

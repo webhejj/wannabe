@@ -4,7 +4,7 @@ Desired-state operations without a cluster: say what you want to be true of an e
 like Kubernetes' model — a context per environment, small typed resources, a plugin per command.
 
 ```bash
-wannabe released --to test                    # gradle built (if any), docker pushed, deployment pinned
+wannabe released --to test                    # gradle built, docker built, docker pushed, deployment pinned
 wannabe deployed --to test                    # deployment synced, pulled, running, ready
 wannabe deployment committed --to test --push # once test is verified
 wannatry deployed --to test                   # the same, as a dry run
@@ -25,7 +25,8 @@ resources, plugins — so the configuration and the habits carry over if the app
 [docs/design.md](docs/design.md) has the reasoning, and the tools weighed against it.
 
 **Status: early.** It runs a few applications' releases and test deployments: a Gradle build and an image pushed with
-Jib, or an image built from a Dockerfile with `docker buildx`, Docker Compose on a host reached over ssh, and the app and its database on the developer's computer. Command names and the configuration may still change.
+Jib, or an image built from a Dockerfile with `docker buildx`, Docker Compose on a host reached over ssh, with the image
+pulled from a registry or copied over ssh, and the app and its database on the developer's computer. Command names and the configuration may still change.
 
 ## Install
 

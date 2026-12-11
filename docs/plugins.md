@@ -86,7 +86,7 @@ await run(["ssh", target, "uptime"]);                                  // only p
 | `host(context)`                                | the context's `spec.endpoints.host`, or exit 3                                                                                                              |
 | `deployDir(context)`, `repoRoot(dir)`          | the deployment directory, resolved; the git repository holding a directory                                                                                  |
 | `requireUpToDate(dir)`                         | fetches that repository and exits 1 when it is behind its upstream                                                                                          |
-| `step(...words)`                               | runs another wannabe command; on failure names it and stops                                                                                                 |
+| `step(...words)`                               | runs another wannabe command; on failure names it and stops; one that answers 3 is skipped, and step returns false                                         |
 | `getSecret(name)` from `lib/secret.ts`         | a secret declared in `.wannabe/secrets.yaml`, from the environment, its command or the computer's store; exits 1, saying how to store it, when there is none |
 
 `lib/compose.ts` reads a service's image from a compose file and sets it, changing one line and keeping the

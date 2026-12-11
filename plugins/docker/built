@@ -1,0 +1,47 @@
+#!/usr/bin/env bun
+// wannabe: [--ignore-uncommitted] [--dry-run] — build the image into this computer's Docker; prints the tag
+//
+// Builds the image one of two ways, as .wannabe/docker.yaml says, and records it in .wannabe/.state/image.json
+// for docker pushed to push and deployment pinned to pin:
+// - spec.dockerfile: docker buildx build --load of that Dockerfile, as spec.image with a timestamp tag
+//   (YYYYMMDD_HHMMSS) and the commit as its org.opencontainers.image.revision label.
+// - spec.buildTasks: runs those Gradle tasks (e.g. jibDockerBuild), then reads the image back from
+//   build/jib-image.json. A Jib project with only spec.pushTasks has no local build: this answers 3, and
+//   docker pushed builds and pushes in one step.
+// Refuses uncommitted changes, since the image records the commit it was built from;
+// --ignore-uncommitted builds anyway, for changes that do not go into the image.
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { builder, dockerfileBuild, headRevision, recordBuild, requireCommitted, tagOf } from "../../lib/image.ts";
+import { capture, die, getOptional, getList, parseArgs, projectDir, run, say } from "../../lib/plugin.ts";
+
+const args = parseArgs(process.argv.slice(2), { context: "none", flags: ["--ignore-uncommitted"] });
+const build = await builder();
+if (build.kind === "jib" && !(await getOptional("docker", "spec.buildTasks"))) {
+  die(3, "no spec.buildTasks in .wannabe/docker.yaml: Jib builds and pushes in one step, in docker pushed");
+}
+
+requireCommitted(args.flags.has("--ignore-uncommitted"));
+
+if (build.kind === "dockerfile") {
+  const revision = headRevision();
+  const { command, reference, platform } = await dockerfileBuild(build.dockerfile, revision, "--load");
+  await run(command);
+  if (args.dryRun) {
+    say(`dry run: would record ${reference} as the last build`);
+  } else {
+    if (capture(["docker", "image", "inspect", reference]).code !== 0) die(1, `the build did not load ${reference} into Docker`);
+    recordBuild({ image: reference, pushed: false, revision, ...(platform ? { platform } : {}) });
+  }
+  console.log(tagOf(reference));
+} else {
+  const gradlew = existsSync(join(projectDir, "gradlew")) ? "./gradlew" : "gradle";
+  await run([gradlew, ...(await getList("docker", "spec.buildTasks"))]);
+  if (args.dryRun) process.exit(0);
+  const output = Bun.file(join(projectDir, "build", "jib-image.json"));
+  if (!(await output.exists())) die(1, "no build/jib-image.json; has the image been built?");
+  const image = String((await output.json()).image);
+  const revision = capture(["git", "rev-parse", "HEAD"]).stdout.trim() || undefined;
+  recordBuild({ image, pushed: false, revision });
+  console.log(tagOf(image));
+}

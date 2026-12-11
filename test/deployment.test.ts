@@ -97,6 +97,13 @@ describe("deployment committed", () => {
     expect(run.stderr).toContain("has no host");
   });
 
+  test("deployed, too, answers 3 for a context without a host, after skipping synced", () => {
+    const { project } = setup();
+    const run = wannabe(project, ["deployed", "--to", "test"]);
+    expect(run.code).toBe(3);
+    expect(run.stderr).toContain("skipped: wannabe deployment synced");
+  });
+
   test("deployment stopped, too, leaves a context without a host alone", () => {
     const { project } = setup();
     const run = wannabe(project, ["deployment", "stopped", "--to", "test"]);
