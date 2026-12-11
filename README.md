@@ -64,11 +64,22 @@ A project keeps its configuration in `.wannabe/` at its root, found by walking u
   plugins/             # optional: the project's own commands
 ```
 
-[examples/compose-jib](examples/compose-jib) is a complete one to start from.
+[examples/compose-jib](examples/compose-jib) is a complete one to start from. A project built from a Dockerfile,
+for a host without a registry, needs only this in docker.yaml; the image is copied to the host over ssh:
+
+```yaml
+kind: DockerImage
+spec:
+  dockerfile: Dockerfile
+  image: my-app
+  platform: linux/amd64   # the host's, when this computer's differs
+  push: false
+```
 
 ## Documentation
 
 - [Concepts](docs/concepts.md) — contexts, resources, groups and commands, shortcuts, exit codes
+- [Images](docs/images.md) — from code to a running container: builders, registries, hosts without one
 - [Configuration](docs/config.md) — every file and field
 - [Plugins](docs/plugins.md) — writing a command, and the contract it follows
 - [Design](docs/design.md) — why it is shaped this way
