@@ -182,7 +182,7 @@ spec:
 | Field                          | Used by                                | Meaning                                                                                                               |
 |--------------------------------|----------------------------------------|-----------------------------------------------------------------------------------------------------------------------|
 | `spec.dir`                     | `pinned`, `synced`, `committed`        | The compose directory, usually in a separate infra repository beside the project. Its git repository is found from it |
-| `spec.files`                   | `pinned`, `committed`                  | The files in `dir` whose `image:` line a release rewrites, and that `committed` commits                               |
+| `spec.files`                   | `pinned`, `committed`, `pulled`        | The files in `dir` whose `image:` line a release rewrites, and that `committed` commits. `pulled` reads the pinned image from the first |
 | `spec.remoteDir`               | `synced`, `pulled`, `running`, `stopped`, `ready` | Where `dir` is copied to on the host                                                                                  |
 | `spec.service`                 | `pinned`, `pulled`, `running`, `stopped`, `ready` | The compose service                                                                                                   |
 | `spec.sameImage`               | `pinned`, `running`, `stopped`         | Optional: other services that run the service's image (a worker, a one-shot migration), pinned, started and stopped with it. `pinned` refuses one that runs another image |
@@ -206,6 +206,9 @@ spec:
     passwordSecret: registry-token
 ```
 
+`pushTasks` build and push in one step, without this computer's Docker. To build into Docker first, with
+`docker built`, add `buildTasks: [jibDockerBuild]`; `docker pushed` then pushes that build.
+
 Or, for a project whose Dockerfile does the build (a Python or Node application, say), instead of `pushTasks`:
 
 ```yaml
@@ -221,11 +224,19 @@ spec:
 | Field                         | Used by         | Meaning                                                                                                                                                                                                  |
 |-------------------------------|-----------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `spec.pushTasks`              | `docker pushed` | Gradle tasks that build and push the image. They must write `build/jib-image.json`, as Jib does, from which the image and its tag are read                                                               |
-| `spec.dockerfile`             | `docker pushed` | Instead of `pushTasks`: the Dockerfile `docker buildx build --push` builds. The tag is the time of the build, `YYYYMMDD_HHMMSS`, and the image carries the commit as its `org.opencontainers.image.revision` label. After the push wannabe checks the registry has the image, and records it in `.wannabe/.state/image.json` for `deployment pinned` |
-| `spec.image`                  | `docker pushed` | With `dockerfile`: the image to push, without a tag                                                                                                                                                       |
-| `spec.context`, `spec.platform`, `spec.buildArgs` | `docker pushed` | With `dockerfile`: the build context (the project by default), `--platform`, and `--build-arg` name to value                                                                                              |
-| `spec.registry.host`          | `docker pushed` | The registry to sign in to. Without `spec.registry`, the push uses the Docker login already on the computer                                                                                              |
+| `spec.buildTasks`             | `docker built`  | Optional, with Jib: Gradle tasks that build the image into this computer's Docker, such as `jibDockerBuild`. Without them `docker built` answers 3                                                       |
+| `spec.dockerfile`             | `docker built`, `pushed` | Instead of Gradle tasks: the Dockerfile `docker buildx build` builds, `--load` into Docker for `built`, `--push` for `pushed` without a local build. The tag is the time of the build, `YYYYMMDD_HHMMSS`, and the image carries the commit as its `org.opencontainers.image.revision` label |
+| `spec.image`                  | `docker built`, `pushed` | With `dockerfile`: the image, without a tag. Its name says the registry, as for `docker push`: `registry.example.com/team/app`, or Docker Hub when the first part is not a host |
+| `spec.push`                   | `docker pushed`, `deployment pinned`, `pulled` | Optional, `true` when left out. `false` for an image no registry holds, for hosts without one: `docker pushed` answers 3, `pinned` pins a build that was never pushed, and `pulled` copies the image from this computer's Docker to the host with `docker save \| ssh <host> docker load`, unless the host has it, refusing one built for another platform. Deploy from the computer that built it |
+| `spec.context`, `spec.platform`, `spec.buildArgs` | `docker built`, `pushed` | With `dockerfile`: the build context (the project by default), `--platform`, and `--build-arg` name to value. A `platform` other than this computer's needs `docker buildx`; a `--load` of it needs Docker's containerd image store |
+| `spec.registry.host`          | `docker pushed` | The registry to sign in to; the image's name says where it goes, and a Dockerfile build refuses an image of another registry. Without `spec.registry`, the push uses the Docker login already on the computer |
 | `spec.registry.usernameSecret`, `passwordSecret` | `docker pushed` | The names of two [secrets](#secrets), not their values. The push signs in with them from a scratch Docker configuration, which holds the user's own configuration too and is removed afterwards. For a Dockerfile build it leaves out the user's `credsStore`, which the docker command would ask first, and links the user's contexts, plugins and builders |
+
+Each build is recorded in `.wannabe/.state/image.json` (ignored by git): the image and tag, whether the registry has
+it, the commit, and the platform. `docker pushed` pushes the build recorded there when `docker built` made it from
+the current commit and Docker still has it; otherwise it builds and pushes in one step. `deployment pinned` pins
+the recorded build. A project last built by an older wannabe has only Jib's `build/jib-image.json`, which stands in
+for the record.
 
 ## GradleBuild
 

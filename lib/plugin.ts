@@ -169,15 +169,25 @@ export function requireUpToDate(dir: string): string {
   return repo;
 }
 
-/** Runs another wannabe command; on failure names it and stops. Its stdout passes through. */
-export async function step(...words: string[]): Promise<void> {
+/**
+ * Runs another wannabe command; on failure names it and stops. Its stdout passes through.
+ * A command that answers 3, not possible here (nothing configured for it, a context without a host), is skipped:
+ * returns false, and the sequence goes on.
+ */
+export async function step(...words: string[]): Promise<boolean> {
   say(`── wannabe ${words.join(" ")}`);
   const child = Bun.spawn([join(home, "bin", "wannabe"), ...words], { stdio: ["inherit", "inherit", "inherit"], env: process.env });
-  if ((await child.exited) !== 0) {
+  const code = await child.exited;
+  if (code === 3) {
+    say(`── skipped: wannabe ${words.join(" ")}`);
+    return false;
+  }
+  if (code !== 0) {
     say(`Stopped at: wannabe ${words.join(" ")}`);
     say("Fix it, then continue from that step by hand.");
     process.exit(1);
   }
+  return true;
 }
 
 /** Runs the Gradle tasks .wannabe/gradle.yaml lists for a command of the gradle group. */

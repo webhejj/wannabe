@@ -7,7 +7,8 @@
 import { parseArgs, say, step } from "../lib/plugin.ts";
 
 const args = parseArgs();
-await step("deployment", "synced", "--to", args.context);
+// A context without a host is not deployed by wannabe: synced answers 3, and so does this.
+if (!(await step("deployment", "synced", "--to", args.context))) process.exit(3);
 await step("deployment", "pulled", "--to", args.context);
 await step("deployment", "running", "--to", args.context);
 await step("deployment", "ready", "--in", args.context);

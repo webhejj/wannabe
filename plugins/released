@@ -1,16 +1,15 @@
 #!/usr/bin/env bun
-// wannabe: --to <context> [--ignore-uncommitted] [--dry-run] — gradle built, docker pushed, deployment pinned
+// wannabe: --to <context> [--ignore-uncommitted] [--dry-run] — gradle built, docker built, docker pushed, deployment pinned
 //
 // Runs the release steps in order, stopping at the first that fails and naming it:
-// gradle built, docker pushed, deployment pinned. A project without .wannabe/gradle.yaml, such as one whose
-// Dockerfile does the build, skips gradle built. Nothing on any host changes;
+// gradle built, docker built, docker pushed, deployment pinned. A step with nothing to do here answers 3 and is
+// skipped: gradle built without .wannabe/gradle.yaml, docker built for Jib without spec.buildTasks (docker pushed
+// then builds and pushes), docker pushed with spec.push: false. Nothing on any host changes;
 // the deployment's files in the infra repo end up pointing at the new image.
-import { existsSync } from "node:fs";
-import { join } from "node:path";
-import { parseArgs, say, step, wannabeDir } from "../lib/plugin.ts";
+import { parseArgs, step } from "../lib/plugin.ts";
 
 const args = parseArgs(process.argv.slice(2), { flags: ["--ignore-uncommitted"] });
-if (existsSync(join(wannabeDir, "gradle.yaml"))) await step("gradle", "built");
-else say("── no .wannabe/gradle.yaml: skipping gradle built");
+await step("gradle", "built");
+await step("docker", "built", ...args.flags);
 await step("docker", "pushed", ...args.flags);
 await step("deployment", "pinned", "--to", args.context);

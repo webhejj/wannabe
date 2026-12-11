@@ -1,11 +1,47 @@
 #!/usr/bin/env bun
-// wannabe: --to <context> [--dry-run] — pull the service's image on the host
+// wannabe: --to <context> [--dry-run] — get the service's image onto the host: pulled from its registry, or copied over ssh
 //
-// Runs docker compose pull for spec.service on the context's host. The running service is not touched.
-import { get, host, parseArgs, run } from "../../lib/plugin.ts";
+// - An image that goes to a registry (the default): runs docker compose pull for spec.service on the context's host.
+// - With spec.push: false in docker.yaml, no registry: copies the image the deployment files pin (see deployment
+//   pinned) from this computer's Docker, with docker save | ssh <host> docker load. Nothing is copied when the
+//   host has it, and an image built for another platform than the host's is refused.
+// The running service is not touched.
+import { join } from "node:path";
+import { serviceImage } from "../../lib/compose.ts";
+import { pushes } from "../../lib/image.ts";
+import { capture, deployDir, die, get, getList, host, parseArgs, run, say } from "../../lib/plugin.ts";
 
 const args = parseArgs();
 const target = await host(args.context);
 const remoteDir = await get(`${args.context}/deployment`, "spec.remoteDir");
 const service = await get(`${args.context}/deployment`, "spec.service");
-await run(["ssh", target, `cd '${remoteDir}' && docker compose pull '${service}'`]);
+
+if (await pushes()) {
+  await run(["ssh", target, `cd '${remoteDir}' && docker compose pull '${service}'`]);
+  process.exit(0);
+}
+
+const dir = await deployDir(args.context);
+const files = await getList(`${args.context}/deployment`, "spec.files");
+const image = serviceImage(await Bun.file(join(dir, files[0])).text(), service);
+if (!image) die(1, `no image for service ${service} in ${join(dir, files[0])}`);
+
+const copy = ["bash", "-c", `set -o pipefail; docker save '${image}' | gzip | ssh '${target}' 'gunzip | docker load'`];
+if (args.dryRun) {
+  say(`dry run: copy ${image} to ${target} unless it has it`);
+  await run(copy);
+  process.exit(0);
+}
+if (capture(["ssh", target, `docker image inspect '${image}' > /dev/null`]).code === 0) {
+  say(`${target} has ${image}`);
+  process.exit(0);
+}
+if (capture(["docker", "image", "inspect", image]).code !== 0) {
+  die(1, `${image} is not in this computer's Docker to copy; build it with wannabe docker built, or deploy from where it was built`);
+}
+// An image for another architecture loads fine and fails only when it starts: catch it here.
+const built = capture(["docker", "image", "inspect", "-f", "{{.Os}}/{{.Architecture}}", image]).stdout.trim();
+const runs = capture(["ssh", target, "docker version -f '{{.Server.Os}}/{{.Server.Arch}}'"]).stdout.trim();
+if (built && runs && built !== runs) die(1, `${image} is built for ${built}, and ${target} runs ${runs}; set spec.platform: ${runs} in .wannabe/docker.yaml`);
+say(`Copying ${image} to ${target}`);
+await run(copy);

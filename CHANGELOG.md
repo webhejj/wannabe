@@ -27,9 +27,15 @@ First version, used for one application's releases and test deployments.
   `deployment running`; like the other deployment commands, a context without a host answers 3.
 - `database sql applied` · `package applied`: SQL files in the order given, or a directory's in file-name order, each with
   `ON_ERROR_STOP=1`, stopping at the first failing file and naming the ones not run.
-- `docker pushed` builds from a Dockerfile when `.wannabe/docker.yaml` has `spec.dockerfile` and `spec.image`
-  instead of `spec.pushTasks`: `docker buildx build --push` with a `YYYYMMDD_HHMMSS` tag and the commit as a label,
-  checked in the registry afterwards and recorded in `.wannabe/.state/image.json`. `deployment pinned` takes the
-  newer of that record and Jib's, and `released` skips `gradle built` in a project without `.wannabe/gradle.yaml`.
+- A Dockerfile build: `.wannabe/docker.yaml` with `spec.dockerfile` and `spec.image` instead of `spec.pushTasks`
+  builds with `docker buildx`, with a `YYYYMMDD_HHMMSS` tag and the commit as a label.
+- `docker built`: builds the image into this computer's Docker, from the Dockerfile or with Jib's `spec.buildTasks`.
+  `docker pushed` pushes that build when it is of the current commit; otherwise it builds and pushes in one step,
+  as before. Every build is recorded in `.wannabe/.state/image.json`, which `deployment pinned` reads.
+- `spec.push: false` in docker.yaml, for hosts without a registry: `docker pushed` answers 3, and `deployment pulled`
+  copies the image over ssh (`docker save | docker load`), refusing one built for another platform.
+- `docker pushed` refuses an image whose registry is not the one `spec.registry.host` signs in to.
+- `released` runs `gradle built`, `docker built`, `docker pushed`, `deployment pinned`, and `released` and `deployed`
+  skip a step that answers 3, nothing to do here.
 - `spec.sameImage` in deployment.yaml: other services that run the service's image (a worker, a one-shot
   migration), which `deployment pinned` pins and `running` and `stopped` start and stop with it.
