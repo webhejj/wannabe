@@ -33,6 +33,10 @@ wannabe deployment synced --to test
 wannabe deployment committed --to test --push
 ```
 
+Each state is a fact about one place. `docker built`: this computer's Docker has the image. `docker pushed`: the
+registry has it. `deployment pulled`: the host has it, pulled from the registry or copied over ssh.
+[images.md](images.md) follows an image the whole way.
+
 The words are states, not verbs, because most commands are safe to run again: running `synced` twice ends in
 the same place as running it once. That is also what makes the small steps useful when something fails: fix the
 cause, run the failed step again, carry on.

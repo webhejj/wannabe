@@ -163,7 +163,8 @@ What wannabe keeps to, whatever the project:
 
 ## Deployment
 
-`.wannabe/<context>/deployment.yaml`: where the context's deployment files are, and how the service runs.
+`.wannabe/<context>/deployment.yaml`: where the context's deployment files are, and how the service runs. How the
+image reaches the host is not here: it is a fact about the image, `spec.push` in [docker.yaml](#dockerimage).
 
 ```yaml
 apiVersion: wannabe/v1alpha1
@@ -191,7 +192,7 @@ spec:
 
 ## DockerImage
 
-`.wannabe/docker.yaml`.
+`.wannabe/docker.yaml`. [images.md](images.md) explains how the build, the registry and the host fit together.
 
 ```yaml
 apiVersion: wannabe/v1alpha1
@@ -221,6 +222,16 @@ spec:
     INSTALL_AZURE: "true"
 ```
 
+Or, for hosts without a registry, where `deployment pulled` copies the image over ssh:
+
+```yaml
+spec:
+  dockerfile: Dockerfile
+  image: my-app                   # no registry in the name: it never goes to one
+  platform: linux/amd64
+  push: false
+```
+
 | Field                         | Used by         | Meaning                                                                                                                                                                                                  |
 |-------------------------------|-----------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `spec.pushTasks`              | `docker pushed` | Gradle tasks that build and push the image. They must write `build/jib-image.json`, as Jib does, from which the image and its tag are read                                                               |
@@ -229,7 +240,7 @@ spec:
 | `spec.image`                  | `docker built`, `pushed` | With `dockerfile`: the image, without a tag. Its name says the registry, as for `docker push`: `registry.example.com/team/app`, or Docker Hub when the first part is not a host |
 | `spec.push`                   | `docker pushed`, `deployment pinned`, `pulled` | Optional, `true` when left out. `false` for an image no registry holds, for hosts without one: `docker pushed` answers 3, `pinned` pins a build that was never pushed, and `pulled` copies the image from this computer's Docker to the host with `docker save \| ssh <host> docker load`, unless the host has it, refusing one built for another platform. Deploy from the computer that built it |
 | `spec.context`, `spec.platform`, `spec.buildArgs` | `docker built`, `pushed` | With `dockerfile`: the build context (the project by default), `--platform`, and `--build-arg` name to value. A `platform` other than this computer's needs `docker buildx`; a `--load` of it needs Docker's containerd image store |
-| `spec.registry.host`          | `docker pushed` | The registry to sign in to; the image's name says where it goes, and a Dockerfile build refuses an image of another registry. Without `spec.registry`, the push uses the Docker login already on the computer |
+| `spec.registry.host`          | `docker pushed` | The registry to sign in to; the image's name says where it goes, and a push through Docker refuses an image of another registry. Without `spec.registry`, the push uses the Docker login already on the computer |
 | `spec.registry.usernameSecret`, `passwordSecret` | `docker pushed` | The names of two [secrets](#secrets), not their values. The push signs in with them from a scratch Docker configuration, which holds the user's own configuration too and is removed afterwards. For a Dockerfile build it leaves out the user's `credsStore`, which the docker command would ask first, and links the user's contexts, plugins and builders |
 
 Each build is recorded in `.wannabe/.state/image.json` (ignored by git): the image and tag, whether the registry has

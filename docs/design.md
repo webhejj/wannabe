@@ -59,6 +59,15 @@ disappear. For applications that will never run on one, wannabe is the permanent
 - **Two reserved names, `helped` and `self`**, so every other name belongs to plugins.
 - **Committing a deployment is a separate step**, never part of the `deployed` shortcut: it records that the
   environment was verified.
+- **Whether an image goes to a registry is said once, in docker.yaml**, not per host. The host does not care
+  where an image came from: `docker compose up -d` pulls only one it lacks. Only `deployment pulled` must know,
+  to pull or to copy, and that follows from the image. The cost: one project cannot use a registry for one host
+  and a copy for another. A per-context override can come if that is ever needed.
+- **Building and pushing are two steps**, `docker built` and `docker pushed`, so an image can be looked at before
+  it leaves, and a host without a registry needs no push at all. Jib keeps its one-step push when it has no
+  local build.
+- **A step with nothing to do answers 3**, and the shortcuts skip it, instead of each shortcut knowing which
+  steps a project has.
 - **Bun and TypeScript.** One runtime that starts fast enough for completion on every Tab, reads YAML and
   JSON without extra packages, runs the tests, and compiles to a single binary. Compose files are read as YAML
   and edited one line at a time, so their comments and quoting survive.
