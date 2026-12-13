@@ -93,11 +93,12 @@ describe("docker pushed from a Dockerfile", () => {
     expect(run.stderr).toContain("not both");
   });
 
-  test("released builds, pushes the local build, and pins it, skipping gradle built without .wannabe/gradle.yaml", () => {
+  test("released builds, pushes the local build, and pins it, skipping app built without .wannabe/build.yaml", () => {
     const { project, infra, env, log } = setup();
     const released = wannabe(project, ["released", "--to", "test"], "wannabe", env);
     expect(released.code).toBe(0);
-    expect(released.stderr).toContain("skipped: wannabe gradle built");
+    expect(released.stderr).toContain("skipped: wannabe app built");
+    expect(released.stderr).not.toContain("gradle built");
     const tag = released.stdout.trim().split("\n").at(-1)!;
     const lines = readFileSync(log, "utf8").trim().split("\n");
     expect(lines[0]).toEndWith("--load .");
@@ -123,6 +124,7 @@ describe("docker built", () => {
       image: `registry.example.com/app:${tag}`,
       pushed: false,
       revision: git(project, "rev-parse", "HEAD"),
+      dirty: false,
       platform: "linux/amd64",
     });
   });
@@ -131,7 +133,6 @@ describe("docker built", () => {
     const { project, env } = setup("kind: DockerImage\nspec:\n  pushTasks: [jib]\n");
     const built = wannabe(project, ["docker", "built"], "wannabe", env);
     expect(built.code).toBe(3);
-    expect(built.stderr).toContain("no spec.buildTasks");
   });
 
   test("docker pushed builds again when the local build is of another commit", () => {
@@ -187,12 +188,12 @@ describe("the registry", () => {
 
 describe("an image that is never pushed (spec.push: false)", () => {
   function noRegistry() {
-    const s = setup("kind: DockerImage\nspec:\n  dockerfile: docker/Dockerfile\n  image: mailroom\n  push: false\n");
-    write(s.infra, { "test/app/compose.yml": "services:\n  app:\n    image: mailroom:1\n" });
-    git(s.infra, "commit", "-q", "-am", "mailroom");
+    const s = setup("kind: DockerImage\nspec:\n  dockerfile: docker/Dockerfile\n  image: my-app\n  push: false\n");
+    write(s.infra, { "test/app/compose.yml": "services:\n  app:\n    image: my-app:1\n" });
+    git(s.infra, "commit", "-q", "-am", "my-app");
     git(s.infra, "push", "-q");
-    write(s.project, { ".wannabe/test/context.yaml": "kind: Context\nspec:\n  endpoints:\n    host: deploy@proton\n" });
-    git(s.project, "commit", "-q", "-am", "proton");
+    write(s.project, { ".wannabe/test/context.yaml": "kind: Context\nspec:\n  endpoints:\n    host: deploy@test-host\n" });
+    git(s.project, "commit", "-q", "-am", "host");
     return s;
   }
 
@@ -210,14 +211,14 @@ describe("an image that is never pushed (spec.push: false)", () => {
     expect(released.stderr).toContain("skipped: wannabe docker pushed");
     const tag = released.stdout.trim().split("\n").at(-1)!;
     expect(readFileSync(log, "utf8")).not.toContain("push");
-    expect(readFileSync(join(infra, "test/app/compose.yml"), "utf8")).toContain(`mailroom:${tag}`);
+    expect(readFileSync(join(infra, "test/app/compose.yml"), "utf8")).toContain(`my-app:${tag}`);
   });
 
   test("pulled copies the pinned image over ssh", () => {
     const { project, env } = noRegistry();
     const pulled = wannabe(project, ["deployment", "pulled", "--to", "test", "--dry-run"], "wannabe", env);
     expect(pulled.code).toBe(0);
-    expect(pulled.stderr).toContain("docker save 'mailroom:1' | gzip | ssh 'deploy@proton' 'gunzip | docker load'");
+    expect(pulled.stderr).toContain("docker save 'my-app:1' | gzip | ssh 'deploy@test-host' 'gunzip | docker load'");
   });
 
   test("pulled for an image in a registry still runs docker compose pull", () => {

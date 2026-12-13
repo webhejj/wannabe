@@ -1,0 +1,14 @@
+#!/usr/bin/env bun
+// wannabe: [--dry-run] — the app's build: the commands .wannabe/build.yaml lists under spec.built
+//
+// Runs them in order in the project directory, each a list of arguments, and stops at the first that fails. Then
+// checks spec.outputs are there, and records the build in .wannabe/.state/build.json: the commit, whether it is
+// dirty, and a hash of each output. A Dockerfile build checks that record, so an image never copies another
+// commit's build. Without spec.built answers 3.
+// Builds uncommitted work too: a check build. The build is dirty when the tree has changes git does not have, or
+// changes during the build, and an image made from it never leaves this computer.
+import { appBuilt } from "../../lib/build.ts";
+import { parseArgs } from "../../lib/plugin.ts";
+
+const args = parseArgs(process.argv.slice(2), { context: "none" });
+await appBuilt(args.dryRun);

@@ -1,8 +1,16 @@
 import { accessSync, constants, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-/** Names no plugin can take: the built-ins. */
-export const RESERVED = new Set(["helped", "self"]);
+/** wannabe's own docs, shipped with it: each is a topic of `wannabe helped <topic>`. */
+export const DOCS = join(import.meta.dir, "..", "docs");
+
+/** The topics: the files in docs/, without .md. */
+export const TOPICS: string[] = existsSync(DOCS)
+  ? readdirSync(DOCS).filter((name) => name.endsWith(".md")).map((name) => name.slice(0, -3)).sort()
+  : [];
+
+/** Names no plugin can take: the built-ins, and the topics. */
+export const RESERVED = new Set(["helped", "self", ...TOPICS]);
 
 /** Where this run of wannabe stands: its checkout, and the project it found, if any. */
 export interface Env {

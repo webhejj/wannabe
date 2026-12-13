@@ -1,0 +1,10 @@
+#!/usr/bin/env bun
+// wannabe: [--dry-run] — the app's unit tests, the quick ones: the commands .wannabe/build.yaml lists under spec.unit-tested
+//
+// Runs them in order in the project directory, each a list of arguments, and stops at the first that fails.
+// Records nothing, and runs on uncommitted work too. Without spec.unit-tested answers 3.
+import { appCommand } from "../../lib/build.ts";
+import { parseArgs } from "../../lib/plugin.ts";
+
+parseArgs(process.argv.slice(2), { context: "none" });
+await appCommand("unit-tested");

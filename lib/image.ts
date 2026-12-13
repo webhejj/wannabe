@@ -8,7 +8,8 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { readValue } from "../src/config.ts";
-import { capture, die, get, getOptional, projectDir, say, wannabeDir } from "./plugin.ts";
+import { commandList } from "./build.ts";
+import { die, get, getOptional, projectDir, say, wannabeDir } from "./plugin.ts";
 
 export interface Built {
   /** The image with its tag, e.g. registry.example.com/app:20260101_120000. */
@@ -17,6 +18,8 @@ export interface Built {
   pushed: boolean;
   /** The commit it was built from. */
   revision?: string;
+  /** Whether it was built from a tree git does not fully describe: a check build, which never leaves this computer. */
+  dirty?: boolean;
   /** The platform it was built for, when docker.yaml names one. */
   platform?: string;
 }
@@ -29,7 +32,7 @@ const jibRecord = () => join(projectDir, "build", "jib-image.json");
 export async function lastBuild(): Promise<Built | undefined> {
   if (existsSync(record())) {
     const built = await Bun.file(record()).json();
-    return { ...built, image: String(built.image), pushed: built.pushed === true };
+    return { ...built, image: String(built.image), pushed: built.pushed === true, dirty: built.dirty === true };
   }
   if (existsSync(jibRecord())) {
     const jib = await Bun.file(jibRecord()).json();
@@ -79,41 +82,68 @@ export async function requireRegistryOf(image: string): Promise<void> {
   }
 }
 
-/** The commit the project is at; exits 1 when it has none. */
-export function headRevision(): string {
-  const revision = capture(["git", "rev-parse", "HEAD"]).stdout.trim();
-  if (!revision) die(1, `${projectDir} has no commit to label the image with`);
-  return revision;
-}
+/** How docker.yaml builds the image. */
+export type Builder =
+  | { kind: "dockerfile"; dockerfile: string }
+  | { kind: "commands"; built?: string[][]; pushed?: string[][] }
+  /** Deprecated: spec.pushTasks and spec.buildTasks, Gradle tasks writing build/jib-image.json. */
+  | { kind: "jib"; pushTasks?: string[]; buildTasks?: string[] };
 
-/**
- * Refuses uncommitted changes, since the image records the commit it was built from; with `ignore`
- * (--ignore-uncommitted) builds anyway, for changes that do not go into the image.
- */
-export function requireCommitted(ignore: boolean): void {
-  const uncommitted = capture(["git", "status", "--porcelain", "--untracked-files=no"]).stdout.trim();
-  if (!uncommitted) return;
-  say(uncommitted);
-  if (!ignore) die(1, "uncommitted changes; commit them, or check they do not go into the image and pass --ignore-uncommitted");
-  say("Building anyway (--ignore-uncommitted): the image's commit does not fully describe it");
-}
+const tasks = (value: unknown) => (value === undefined ? undefined : Array.isArray(value) ? value.map(String) : [String(value)]);
 
-/** How docker.yaml builds the image: Jib through Gradle tasks, or a Dockerfile with docker buildx. */
-export async function builder(): Promise<{ kind: "jib" } | { kind: "dockerfile"; dockerfile: string }> {
-  const jib = (await readValue(wannabeDir, "docker", "spec.pushTasks")) ?? (await readValue(wannabeDir, "docker", "spec.buildTasks"));
+/** How docker.yaml builds the image: a Dockerfile, commands, or (deprecated) Jib's Gradle tasks; exactly one. */
+export async function builder(): Promise<Builder> {
+  const value = (path: string) => readValue(wannabeDir, "docker", path);
   const dockerfile = await getOptional("docker", "spec.dockerfile");
-  if (jib !== undefined && dockerfile) die(1, "spec.pushTasks/buildTasks or spec.dockerfile in .wannabe/docker.yaml, not both");
-  if (jib === undefined && !dockerfile) die(1, "no spec.pushTasks, spec.buildTasks or spec.dockerfile in .wannabe/docker.yaml");
-  return dockerfile ? { kind: "dockerfile", dockerfile } : { kind: "jib" };
+  const built = commandList(await value("spec.built"), "spec.built in .wannabe/docker.yaml");
+  const pushed = commandList(await value("spec.pushed"), "spec.pushed in .wannabe/docker.yaml");
+  const pushTasks = tasks(await value("spec.pushTasks"));
+  const buildTasks = tasks(await value("spec.buildTasks"));
+  const kinds = [dockerfile, built || pushed, pushTasks || buildTasks].filter(Boolean).length;
+  if (kinds > 1) die(1, "spec.dockerfile, spec.built/pushed or spec.pushTasks/buildTasks in .wannabe/docker.yaml, not both");
+  if (kinds === 0) die(1, "no spec.dockerfile, spec.built or spec.pushed in .wannabe/docker.yaml");
+  if (dockerfile) return { kind: "dockerfile", dockerfile };
+  if (built || pushed) return { kind: "commands", built, pushed };
+  return { kind: "jib", pushTasks, buildTasks };
 }
 
-/**
- * The docker buildx build of the Dockerfile, as docker.yaml says, with a tag picked for it: the time of the
- * build, YYYYMMDD_HHMMSS. `output` is --load, into this computer's Docker, or --push, to the registry.
- */
-export async function dockerfileBuild(dockerfile: string, revision: string, output: "--load" | "--push") {
-  const image = await get("docker", "spec.image");
+/** Says what replaces a deprecated Jib field. */
+export function deprecatedJib(field: "pushTasks" | "buildTasks"): void {
+  const now = field === "pushTasks" ? "pushed" : "built";
+  const task = field === "pushTasks" ? "jib" : "jibDockerBuild";
+  say(
+    `spec.${field} in .wannabe/docker.yaml is deprecated, and goes in the next version: name the image in spec.image, ` +
+      `and the commands in spec.${now}, e.g. spec.${now}: [[./gradlew, ${task}, "-Djib.to.image={image}"]]`,
+  );
+}
+
+/** spec.image: the image without a tag, which wannabe picks. */
+export async function imageName(): Promise<string> {
+  const image = await getOptional("docker", "spec.image");
+  if (!image) die(1, "no spec.image in .wannabe/docker.yaml: the image wannabe names, without a tag");
   if (/:[^:/]*$/.test(image)) die(1, `spec.image is ${image}; give it without a tag, wannabe picks the tag`);
+  return image;
+}
+
+/** A tag for a build now: YYYYMMDD_HHMMSS, local time, with -dirty for a dirty one. */
+export function newTag(dirty: boolean, now = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const time = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+  return dirty ? `${time}-dirty` : time;
+}
+
+/** Commands with {image} and {tag} filled in. */
+export const filled = (commands: string[][], image: string, tag: string): string[][] =>
+  commands.map((command) => command.map((word) => word.replaceAll("{image}", `${image}:${tag}`).replaceAll("{tag}", tag)));
+
+/** The Gradle command of the project: its wrapper, or gradle. */
+export const gradlew = (): string => (existsSync(join(projectDir, "gradlew")) ? "./gradlew" : "gradle");
+
+/**
+ * The docker buildx build of the Dockerfile as docker.yaml says, for `reference`, labelled with the commit, and
+ * the commit followed by -dirty for a dirty build. `output` is --load, into this computer's Docker, or --push.
+ */
+export async function dockerfileBuild(dockerfile: string, reference: string, revision: string, dirty: boolean, output: "--load" | "--push") {
   if (!existsSync(join(projectDir, dockerfile))) die(1, `no ${dockerfile} in ${projectDir}`);
   const context = (await getOptional("docker", "spec.context")) ?? ".";
   const platform = await getOptional("docker", "spec.platform");
@@ -121,16 +151,11 @@ export async function dockerfileBuild(dockerfile: string, revision: string, outp
   if (buildArgs !== undefined && (typeof buildArgs !== "object" || Array.isArray(buildArgs))) {
     die(1, "spec.buildArgs in .wannabe/docker.yaml must be a mapping of name to value");
   }
-
-  const now = new Date();
-  const pad = (n: number) => String(n).padStart(2, "0");
-  const tag = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
-  const reference = `${image}:${tag}`;
-
   const command = ["docker", "buildx", "build", "--file", dockerfile, "--tag", reference];
-  command.push("--label", `org.opencontainers.image.revision=${revision}`, "--label", `org.opencontainers.image.created=${now.toISOString()}`);
+  command.push("--label", `org.opencontainers.image.revision=${revision}${dirty ? "-dirty" : ""}`);
+  command.push("--label", `org.opencontainers.image.created=${new Date().toISOString()}`);
   if (platform) command.push("--platform", platform);
   for (const [name, value] of Object.entries((buildArgs ?? {}) as Record<string, unknown>)) command.push("--build-arg", `${name}=${value}`);
   command.push(output, context);
-  return { command, reference, platform };
+  return { command, platform };
 }

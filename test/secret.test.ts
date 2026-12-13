@@ -121,6 +121,7 @@ echo '{"image":"registry.example.com/app:7","imagePushed":true}' > build/jib-ima
     const dir = scratch({
       ".wannabe/docker.yaml": DOCKER.replace("pushTasks: [jib]", "dockerfile: Dockerfile\n  image: registry.example.com/app"),
       Dockerfile: "FROM scratch\n",
+      ".gitignore": "seen.*\n",
     });
     git(dir, "init", "-q");
     git(dir, "add", ".");

@@ -3,8 +3,9 @@
 //
 // Rewrites the image of spec.service, and of spec.sameImage, in the context's deployment files (spec.dir, spec.files). The image name
 // comes from the compose file, the tag from the last build (docker built or pushed), or --tag. Refuses when the last build was of
-// another image, when it is not pushed and should be (spec.push in docker.yaml), and when the infra
-// repo is behind its upstream. Local only: nothing is synced or committed.
+// another image, when it is dirty (a check build), when it is not pushed and should be (spec.push in docker.yaml),
+// and when the infra repo is behind its upstream. Local only: nothing is synced or committed.
+// In a dry run of released, which builds nothing, says it would pin the image docker built makes.
 import { join } from "node:path";
 import { lastBuild, pushes, tagOf, withoutTag } from "../../lib/image.ts";
 import { deployDir, deployedServices, die, getList, parseArgs, requireUpToDate, say } from "../../lib/plugin.ts";
@@ -25,11 +26,18 @@ for (const other of others) {
 }
 
 let tag = args.values["--tag"];
+if (!tag && args.dryRun && process.env.WANNABE_RELEASING === "1") {
+  say(`dry run: would pin the image docker built makes, ${image}:<tag>, in ${files.join(", ")}`);
+  process.exit(0);
+}
 if (!tag) {
   const built = await lastBuild();
   if (!built) die(1, "no last build; run wannabe docker pushed, or pass --tag");
   if (withoutTag(built.image) !== image) {
     die(1, `the last build is ${built.image}, not ${image}; run wannabe docker pushed, or pass --tag`);
+  }
+  if (built.dirty) {
+    die(1, `the last build, ${built.image}, is dirty: a check build, which is not deployed. Commit, then run wannabe released`);
   }
   if (!built.pushed && (await pushes())) {
     die(1, `the last build, ${built.image}, is not in the registry yet; run wannabe docker pushed, or pass --tag`);

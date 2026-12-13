@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// wannabe: [--dry-run] — the Gradle tasks .wannabe/gradle.yaml lists under spec.tasks.tested
+// wannabe: [--dry-run] — deprecated, see app: the Gradle tasks .wannabe/gradle.yaml lists under spec.tasks.tested
 //
 // Runs them with the project's ./gradlew, or gradle when there is none. A command with no tasks there
 // answers with exit code 3.
