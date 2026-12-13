@@ -17,7 +17,8 @@ commands, add commands to a shipped group, or replace a shipped command.
     synced          # replaces wannabe's own deployment synced for this project
 ```
 
-`helped` and `self` are built in, and no plugin can take either name.
+`helped` and `self` are built in, and no plugin can take either name. Nor can the names of wannabe's own
+[topics](#topics), such as `concepts` and `agents`, which `wannabe helped <topic>` prints.
 
 ## What a plugin gets
 
@@ -53,6 +54,54 @@ The first comment lines after the shebang are the plugin's help, whatever the la
 - The comment lines below it are what `wannabe helped <group> <command>` prints.
 
 A plugin can be written in anything that runs as an executable; a shell script works as well as TypeScript.
+
+## Docs a plugin brings
+
+The header is a command's help. A plugin that needs more brings Markdown files, found the way plugins are:
+
+| File                     | For                                                                                   | Printed by                       |
+|--------------------------|---------------------------------------------------------------------------------------|----------------------------------|
+| `<group>/<command>.md`   | one command, when the header is not enough                                           | `wannabe helped <group> <command>`, after the header |
+| `<group>/README.md`      | a group, and the configuration kinds its commands read (`app`: build.yaml, `docker`: docker.yaml) | `wannabe helped <group>`, after the listing |
+| `<shortcut>.md`          | a shortcut such as `released`: the steps, their order, which are skipped, where to stop | `wannabe helped <shortcut>`, after the header |
+
+```
+.wannabe/plugins/
+  database/
+    README.md       # what the project's database commands share, and database.yaml
+    restored
+    restored.md     # more than restored's header holds
+  shipped           # a shortcut of the project's own
+  shipped.md
+```
+
+Lookup follows the plugin order: the project's `.wannabe/plugins/` first, then wannabe's own. A project that
+replaces a command or a shortcut replaces its docs with it; one that adds a command to a shipped group may add a
+`README.md` there too, which is printed after wannabe's own, as the project's part of the group.
+
+A `.md` file is never a command: only executables are.
+
+### For agents
+
+Any of these files may end with a `## For agents` section: what a coding agent must know before it runs the
+commands, which the person reading the rest does not need spelled out. Rules, not explanations: what to run
+first, what needs a go-ahead, what never to do.
+
+`wannabe helped agents` prints wannabe's own notes, then the `## For agents` section of every docs file a plugin
+in reach brings, in plugin order, each headed by the file it came from. A project then needs one line in its
+`CLAUDE.md` or `AGENTS.md`:
+
+```markdown
+Before running wannabe, read the output of `wannabe helped agents`.
+```
+
+### Topics
+
+wannabe's own docs, the ones not tied to a group, are topics: `wannabe helped concepts`, `wannabe helped agents`.
+They ship with wannabe, in the package or compiled into the binary, so what `helped` prints matches the version
+installed, without the repository. A configuration kind is written down in the `README.md` of the group whose
+commands read it, and the reference of every kind is gathered from those files. Only `Context`, which every command with a
+context reads, stays in config.md, beside an index of the others.
 
 ## The contract
 

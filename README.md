@@ -4,7 +4,7 @@ Desired-state operations without a cluster: say what you want to be true of an e
 like Kubernetes' model — a context per environment, small typed resources, a plugin per command.
 
 ```bash
-wannabe released --to test                    # gradle built, docker built, docker pushed, deployment pinned
+wannabe released --to test                    # app built, docker built, docker pushed, deployment pinned
 wannabe deployed --to test                    # deployment synced, pulled, running, ready
 wannabe deployment committed --to test --push # once test is verified
 wannatry deployed --to test                   # the same, as a dry run
@@ -51,9 +51,9 @@ A project keeps its configuration in `.wannabe/` at its root, found by walking u
 
 ```
 .wannabe/
-  gradle.yaml          # which Gradle tasks gradle built, cleaned and tested run
-  docker.yaml          # how the image is built and pushed (Gradle tasks or a Dockerfile), and the secrets to sign in with
-  secrets.yaml         # the names of the secrets the project needs (never their values)
+  build.yaml           # the commands app built, tested, unit-tested and cleaned run: pnpm, Gradle, anything
+  docker.yaml          # how the image is built and pushed (a Dockerfile, or build commands such as Jib's), and the secrets to sign in with
+  secrets.yaml         # declares the secrets the project needs (never their values)
   local/
     context.yaml       # where the app is reached on this computer
     app.yaml           # how wannabe runs it here, and how readiness is checked
@@ -64,7 +64,7 @@ A project keeps its configuration in `.wannabe/` at its root, found by walking u
   plugins/             # optional: the project's own commands
 ```
 
-[examples/compose-jib](examples/compose-jib) is a complete one to start from. A project built from a Dockerfile,
+[examples/compose-jib](examples/compose-jib) is a complete one to start from. An image built from a Dockerfile,
 for a host without a registry, needs only this in docker.yaml; the image is copied to the host over ssh:
 
 ```yaml
@@ -80,11 +80,29 @@ spec:
 
 - [Concepts](docs/concepts.md) — contexts, resources, groups and commands, shortcuts, exit codes
 - [Images](docs/images.md) — from code to a running container: builders, registries, hosts without one
-- [Configuration](docs/config.md) — every file and field
-- [Plugins](docs/plugins.md) — writing a command, and the contract it follows
+- [Configuration](docs/config.md) — the files in `.wannabe/`, `Context`, and where every other kind is described
+- [Writing plugins](docs/plugins.md) — adding or replacing a command, its docs, and the contract it follows
 - [Design](docs/design.md) — why it is shaped this way
+- [Notes for agents](docs/agents.md) — what a coding agent must know before running wannabe
 
-`wannabe helped` and `wannabe self` are the two built-ins; every other name belongs to plugins.
+### Plugins
+
+Every command is a plugin, and each group documents its commands and the configuration they read;
+`wannabe helped <group>` prints the same:
+
+| Group                                         | What it acts on                                | Reads                       |
+|-----------------------------------------------|------------------------------------------------|-----------------------------|
+| [app](plugins/app/README.md)                  | the application: built, tested, run here       | build.yaml, `<context>/app.yaml` |
+| [docker](plugins/docker/README.md)            | its image: built, pushed                       | docker.yaml                 |
+| [deployment](plugins/deployment/README.md)    | the service on a context's host                | `<context>/deployment.yaml` |
+| [database](plugins/database/README.md)        | a context's database: dumps, migrations, SQL   | `<context>/database.yaml`   |
+| [secret](plugins/secret/README.md)            | the secrets the project declares               | secrets.yaml                |
+| [gradle](plugins/gradle/README.md)            | deprecated: Gradle tasks, replaced by `app`    | gradle.yaml                 |
+
+The shortcuts, step by step: [released](plugins/released.md) and [deployed](plugins/deployed.md).
+
+`wannabe helped` and `wannabe self` are the two built-ins, and topics such as `concepts` and `agents` are
+reserved too; every other name belongs to plugins.
 
 ## License
 

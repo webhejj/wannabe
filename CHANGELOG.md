@@ -4,7 +4,7 @@
 
 First version, used for one application's releases and test deployments.
 
-- Commands: `gradle built` · `cleaned` · `tested` · `unit-tested`, `docker pushed`, `deployment pinned` ·
+- Commands: `docker pushed`, `deployment pinned` ·
   `synced` · `pulled` · `running` · `ready` · `committed`, and the shortcuts `released` and `deployed`.
 - Plugins looked up in the project's `.wannabe/plugins/`, then in wannabe's own.
 - `wannatry` for dry runs, `wannado` as another name.
@@ -27,15 +27,30 @@ First version, used for one application's releases and test deployments.
   `deployment running`; like the other deployment commands, a context without a host answers 3.
 - `database sql applied` · `package applied`: SQL files in the order given, or a directory's in file-name order, each with
   `ON_ERROR_STOP=1`, stopping at the first failing file and naming the ones not run.
-- A Dockerfile build: `.wannabe/docker.yaml` with `spec.dockerfile` and `spec.image` instead of `spec.pushTasks`
-  builds with `docker buildx`, with a `YYYYMMDD_HHMMSS` tag and the commit as a label.
-- `docker built`: builds the image into this computer's Docker, from the Dockerfile or with Jib's `spec.buildTasks`.
+- A Dockerfile build: `.wannabe/docker.yaml` with `spec.dockerfile` and `spec.image` builds with `docker buildx`, with
+  a `YYYYMMDD_HHMMSS` tag and the commit as a label.
+- `docker built`: builds the image into this computer's Docker, from the Dockerfile or with `spec.built`.
   `docker pushed` pushes that build when it is of the current commit; otherwise it builds and pushes in one step,
   as before. Every build is recorded in `.wannabe/.state/image.json`, which `deployment pinned` reads.
 - `spec.push: false` in docker.yaml, for hosts without a registry: `docker pushed` answers 3, and `deployment pulled`
   copies the image over ssh (`docker save | docker load`), refusing one built for another platform.
 - `docker pushed` refuses an image whose registry is not the one `spec.registry.host` signs in to.
-- `released` runs `gradle built`, `docker built`, `docker pushed`, `deployment pinned`, and `released` and `deployed`
-  skip a step that answers 3, nothing to do here.
+- `released` runs `app built`, `docker built`, `docker pushed`, `deployment pinned`, and `released` and `deployed`
+  skip a step that answers 3, nothing to do here, except that `deployed` in a context without a host answers 3
+  at `synced` itself.
+- `.wannabe/build.yaml` and `app built` · `tested` · `unit-tested` · `cleaned`: lists of commands, for any build,
+  Gradle's included. `app built` records the commit it built and hashes `spec.outputs`; a Dockerfile build refuses
+  the output of another commit, or output changed since.
+- Check builds and release builds: `app built` and `docker built` build uncommitted work and mark it dirty (a
+  `-dirty` tag); `released` refuses a dirty tree, and `docker pushed`, `deployment pinned` and `pulled` a dirty
+  build. `--ignore-uncommitted` is gone.
+- Image build commands: `spec.built` and `spec.pushed` in docker.yaml, for Jib or any tool that builds images;
+  wannabe picks the tag and passes it as `{image}` or `{tag}`, then checks the image is there.
+- Deprecated: `spec.pushTasks` and `spec.buildTasks`, and reading the image from Jib's `build/jib-image.json`.
+- Deprecated: `.wannabe/gradle.yaml` and the `gradle` commands (`built` · `cleaned` · `tested` · `unit-tested`),
+  used before build.yaml, which say what replaces them. `released` runs
+  `gradle built` only for a project with gradle.yaml and no build.yaml.
+- Docs ship with plugins: a group's `README.md`, a command's or shortcut's `.md`, printed by `wannabe helped`, and
+  their `## For agents` sections, gathered by `wannabe helped agents`.
 - `spec.sameImage` in deployment.yaml: other services that run the service's image (a worker, a one-shot
   migration), which `deployment pinned` pins and `running` and `stopped` start and stop with it.
