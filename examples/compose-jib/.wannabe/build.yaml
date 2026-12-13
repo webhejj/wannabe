@@ -1,0 +1,10 @@
+apiVersion: wannabe/v1alpha1
+kind: Build
+metadata:
+  name: my-app
+spec:
+  # No built: Jib compiles as it builds the image, in docker.yaml.
+  tested:
+    - [./gradlew, test]
+  cleaned:
+    - [./gradlew, clean]

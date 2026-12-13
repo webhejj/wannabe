@@ -1,12 +1,12 @@
 # From code to a running container
 
 How an application's image is built, how it reaches the host, and which file says what. The fields themselves are
-in [config.md](config.md#dockerimage).
+in [plugins/docker/README.md](../plugins/docker/README.md) and [plugins/app/README.md](../plugins/app/README.md).
 
 ## The path
 
 ```
-gradle built         compile and test (only with .wannabe/gradle.yaml)
+app built            the app is built (only with spec.built in .wannabe/build.yaml)
 docker built         the image is in this computer's Docker
 docker pushed        the registry has it               (skipped with spec.push: false)
 deployment pinned    the compose files name its tag
@@ -22,26 +22,52 @@ with nothing to do answers 3 and is skipped, so every project runs the same two 
 
 ## Two builders
 
-`.wannabe/docker.yaml` names one:
+`.wannabe/docker.yaml` names one. Either way `spec.image` names the image, and wannabe picks the tag: the time of
+the build (`YYYYMMDD_HHMMSS`).
 
-- **Jib**, for a JVM application built with Gradle. `spec.pushTasks` (usually `[jib]`) builds the image and pushes
-  it in one step, without Docker on this computer. `docker built` is skipped. To build into Docker first, for a
-  look at the image before it leaves, add `spec.buildTasks: [jibDockerBuild]`.
-- **A Dockerfile**, for anything else. `spec.dockerfile` and `spec.image` say what to build. `docker built` runs
-  `docker buildx build --load`. wannabe picks the tag, the time of the build (`YYYYMMDD_HHMMSS`), and labels the
+- **A Dockerfile.** `spec.dockerfile` says which. `docker built` runs `docker buildx build --load`, and labels the
   image with the commit.
+- **Commands**, for a tool that builds images itself, such as Jib for a JVM application. `spec.pushed` builds and
+  pushes in one step, without Docker on this computer, and `docker built` is skipped; `spec.built`, optional,
+  builds into Docker first, for a look at the image before it leaves. wannabe puts the image's name where an
+  argument says `{image}` (`-Djib.to.image={image}`), then checks the image is there.
 
-Either way, a build refuses uncommitted changes: the image records the commit it was built from.
-`--ignore-uncommitted` builds anyway, for changes that do not go into the image.
+Either way, a build is a check build or a release build ([concepts.md](concepts.md#check-builds-and-release-builds)).
+`docker built` builds uncommitted work too, and marks it dirty: its tag ends in `-dirty`. A dirty image never
+leaves this computer. Only `released`, from a clean tree, makes an image that is pushed, pinned and deployed.
+
+## Building before the image
+
+A Dockerfile can build the application itself, in a build stage, or copy what was built on this computer. For the
+second, `.wannabe/build.yaml` lists the commands, and `app built` runs them, every time, before
+`docker built`:
+
+```yaml
+# .wannabe/build.yaml
+kind: Build
+spec:
+  built:
+    - [pnpm, install, --frozen-lockfile]
+    - [pnpm, bundle]
+  tested:
+    - [pnpm, test]
+  outputs: [dist/server.mjs]
+```
+
+The output is usually ignored by git (`dist/`), so git cannot say which commit it came from. `app built`
+records the commit, whether the tree was dirty, and a hash of each of `spec.outputs` in
+`.wannabe/.state/build.json`. When build.yaml has `spec.built`, a Dockerfile build refuses when there is no record, when its
+commit is not the current one, or when an output has changed since: the image is labelled with a commit, and its content must be that commit's. `released` runs `app built` first,
+so the two always match there.
 
 ## The build record
 
 Every build is written to `.wannabe/.state/image.json`, which git ignores. It holds the image and its tag, whether
-the registry has it, the commit, and the platform.
+the registry has it, the commit, whether it is dirty, and the platform.
 
-- `docker pushed` reads it. When `docker built` built the current commit and Docker still has that image, it
+- `docker pushed` reads it, and refuses a dirty build. When `docker built` built the current commit and Docker still has that image, it
   pushes it. Otherwise it builds and pushes in one step.
-- `deployment pinned` reads it, and writes its tag into the compose files.
+- `deployment pinned` reads it, refuses a dirty build, and writes its tag into the compose files.
 
 ## Where the image goes
 
@@ -54,11 +80,9 @@ The registry is part of the image's name, as for `docker push`:
 | `me/my-app`                        | Docker Hub: the first part is no host |
 | `my-app`                           | Docker Hub's official images, which no one but Docker can push to |
 
-For Jib, the name comes from the Gradle build (`jib.to.image`).
-
 `spec.registry` does not choose the registry. It says which registry to sign in to, and which secrets hold the
-login. wannabe signs in for that one push and keeps nothing. A push through Docker refuses an image whose registry
-is not that one. Without `spec.registry`, the push uses the `docker login` already on this computer.
+login. wannabe signs in for that one push and keeps nothing. A push refuses an image whose registry is not
+that one. Without `spec.registry`, the push uses the `docker login` already on this computer.
 
 ## Hosts without a registry
 
@@ -101,7 +125,9 @@ not when the container starts.
 # .wannabe/docker.yaml
 kind: DockerImage
 spec:
-  pushTasks: [jib]
+  image: registry.example.com/my-app
+  pushed:
+    - [./gradlew, jib, "-Djib.to.image={image}"]
   registry:
     host: registry.example.com
     usernameSecret: registry-username
@@ -119,30 +145,51 @@ spec:
   platform: linux/amd64
 ```
 
-**A Node application on a home server without a registry.** Built on a Mac, copied over ssh.
+**A Node application on a home server without a registry.** Bundled and built on a Mac, copied over ssh.
+
+```yaml
+# .wannabe/build.yaml
+kind: Build
+spec:
+  built:
+    - [pnpm, install, --frozen-lockfile]
+    - [pnpm, bundle]          # esbuild: dist/server.mjs, one file
+  tested:
+    - [pnpm, test]
+  outputs: [dist/server.mjs]
+```
+
+```dockerfile
+# Dockerfile: one stage, nothing built inside
+FROM node:26-slim
+WORKDIR /app
+COPY dist/server.mjs .
+CMD ["node", "server.mjs"]
+```
 
 ```yaml
 # .wannabe/docker.yaml
 kind: DockerImage
 spec:
   dockerfile: Dockerfile
-  image: mailroom
+  image: my-app
   platform: linux/amd64
   push: false
 ```
 
 ```yaml
-# .wannabe/proton/deployment.yaml: nothing here says how the image arrives
+# .wannabe/home/deployment.yaml: nothing here says how the image arrives
 kind: Deployment
 spec:
-  dir: ../homeit/docker/proton/mailroom
+  dir: ../infra/home/my-app
   files: [docker-compose.yml]
-  remoteDir: /opt/docker/mailroom
-  service: mailroom
-  readiness: http://localhost:3140/health
+  remoteDir: /opt/docker/my-app
+  service: my-app
+  readiness: http://localhost:3000/health
 ```
 
 ```bash
-wannabe released --to proton   # docker built, pushed skipped, pinned
-wannabe deployed --to proton   # synced, pulled (copied over ssh), running, ready
+wannabe app built && wannabe docker built   # a check build, before committing: tagged -dirty
+wannabe released --to home     # from a clean tree: app built, docker built, pushed skipped, pinned
+wannabe deployed --to home     # synced, pulled (copied over ssh), running, ready
 ```

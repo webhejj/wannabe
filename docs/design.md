@@ -56,7 +56,8 @@ disappear. For applications that will never run on one, wannabe is the permanent
   for the ones that do.
 - **Groups named after what they act on**, not after the tool doing it: `deployment synced`, not
   `compose synced`, so the command keeps its name when compose is replaced.
-- **Two reserved names, `helped` and `self`**, so every other name belongs to plugins.
+- **Two built-ins, `helped` and `self`**, and the names of wannabe's own doc topics, are reserved, so every other
+  name belongs to plugins.
 - **Committing a deployment is a separate step**, never part of the `deployed` shortcut: it records that the
   environment was verified.
 - **Whether an image goes to a registry is said once, in docker.yaml**, not per host. The host does not care
@@ -64,10 +65,26 @@ disappear. For applications that will never run on one, wannabe is the permanent
   to pull or to copy, and that follows from the image. The cost: one project cannot use a registry for one host
   and a copy for another. A per-context override can come if that is ever needed.
 - **Building and pushing are two steps**, `docker built` and `docker pushed`, so an image can be looked at before
-  it leaves, and a host without a registry needs no push at all. Jib keeps its one-step push when it has no
-  local build.
+  it leaves, and a host without a registry needs no push at all. A tool that pushes in one step, as Jib does, keeps that
+  when there is no local build.
+- **wannabe names the image, not the build tool.** It picks the tag and hands it to the commands that build the
+  image (`{image}`), so it never reads a tool's own build info to learn what was made, every builder gets the same
+  timestamp and `-dirty` tags, and Gradle is no more built in than any other tool.
+- **The project's own build is one generic step**, `app built`, a list of commands in build.yaml, not a
+  plugin per tool. A Dockerfile copies its output, and the image is labelled with a commit, so the build records
+  the commit it ran on and a Dockerfile build refuses another: output ignored by git cannot be checked otherwise.
+- **Check builds and release builds are told apart by the tree, not by a flag.** Building uncommitted work is
+  normal, and allowed; such a build is marked dirty, in its record and its tag, and nothing that pushes, pins or
+  deploys takes it. An `--ignore-uncommitted` flag did the opposite: it built a dirty tree under a clean label.
+- **One build file for every kind of project.** `build.yaml` lists commands, so a Node, Bun, Python or Gradle
+  build is written the same way, and every build is recorded and checked the same way. It replaces `gradle.yaml`,
+  whose tasks gave Gradle a group of its own and left a Dockerfile that copies a jar unchecked. The cost: a Gradle
+  project writes `./gradlew` in each command.
+- **Docs ship with the plugins they describe.** A group's `README.md` holds the configuration kinds its commands read, a shortcut's
+  `.md` its flow, and any of them a `## For agents` section, so a project's own plugin brings its own docs, and
+  `wannabe helped` matches the installed version without the repository.
 - **A step with nothing to do answers 3**, and the shortcuts skip it, instead of each shortcut knowing which
-  steps a project has.
+  steps a project has. `deployed` in a context without a host answers 3 itself: nothing there is deployed.
 - **Bun and TypeScript.** One runtime that starts fast enough for completion on every Tab, reads YAML and
   JSON without extra packages, runs the tests, and compiles to a single binary. Compose files are read as YAML
   and edited one line at a time, so their comments and quoting survive.

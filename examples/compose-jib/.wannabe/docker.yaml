@@ -3,4 +3,6 @@ kind: DockerImage
 metadata:
   name: my-app
 spec:
-  pushTasks: [jib]
+  image: registry.example.com/my-app
+  pushed:
+    - [./gradlew, jib, "-Djib.to.image={image}"]
