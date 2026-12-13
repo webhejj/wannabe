@@ -1,47 +1,68 @@
 #!/usr/bin/env bun
-// wannabe: [--ignore-uncommitted] [--dry-run] — build the image into this computer's Docker; prints the tag
+// wannabe: [--dry-run] — build the image into this computer's Docker; prints the tag
 //
-// Builds the image one of two ways, as .wannabe/docker.yaml says, and records it in .wannabe/.state/image.json
-// for docker pushed to push and deployment pinned to pin:
-// - spec.dockerfile: docker buildx build --load of that Dockerfile, as spec.image with a timestamp tag
-//   (YYYYMMDD_HHMMSS) and the commit as its org.opencontainers.image.revision label.
-// - spec.buildTasks: runs those Gradle tasks (e.g. jibDockerBuild), then reads the image back from
-//   build/jib-image.json. A Jib project with only spec.pushTasks has no local build: this answers 3, and
-//   docker pushed builds and pushes in one step.
-// Refuses uncommitted changes, since the image records the commit it was built from;
-// --ignore-uncommitted builds anyway, for changes that do not go into the image.
-import { existsSync } from "node:fs";
+// Names the image spec.image with a tag of the time of the build, YYYYMMDD_HHMMSS, and builds it as
+// .wannabe/docker.yaml says:
+// - spec.dockerfile: docker buildx build --load, labelled with the commit. With spec.built in .wannabe/build.yaml,
+//   refuses unless app built ran on this commit and its outputs are unchanged.
+// - spec.built: those commands, with {image} and {tag} filled in. With only spec.pushed answers 3: docker pushed
+//   builds and pushes in one step.
+// - spec.buildTasks (deprecated): those Gradle tasks, reading the image back from build/jib-image.json.
+// Then checks Docker has the image, and records it in .wannabe/.state/image.json for docker pushed and
+// deployment pinned.
+// Builds uncommitted work too: a check build. When the tree has changes git does not have, before or after the
+// build, or app built was dirty, the build is dirty: its tag ends in -dirty, and it never leaves this computer.
 import { join } from "node:path";
-import { builder, dockerfileBuild, headRevision, recordBuild, requireCommitted, tagOf } from "../../lib/image.ts";
-import { capture, die, getOptional, getList, parseArgs, projectDir, run, say } from "../../lib/plugin.ts";
+import { requireAppBuilt } from "../../lib/build.ts";
+import { builder, deprecatedJib, dockerfileBuild, filled, gradlew, imageName, newTag, recordBuild, tagOf } from "../../lib/image.ts";
+import { capture, die, parseArgs, projectDir, run, say } from "../../lib/plugin.ts";
+import { dirtyBetween, tree } from "../../lib/tree.ts";
 
-const args = parseArgs(process.argv.slice(2), { context: "none", flags: ["--ignore-uncommitted"] });
+const args = parseArgs(process.argv.slice(2), { context: "none" });
 const build = await builder();
-if (build.kind === "jib" && !(await getOptional("docker", "spec.buildTasks"))) {
-  die(3, "no spec.buildTasks in .wannabe/docker.yaml: Jib builds and pushes in one step, in docker pushed");
-}
+if (build.kind === "commands" && !build.built) die(3, "no spec.built in .wannabe/docker.yaml: spec.pushed builds and pushes in one step, in docker pushed");
+if (build.kind === "jib" && !build.buildTasks) die(3, "no spec.buildTasks in .wannabe/docker.yaml: Jib builds and pushes in one step, in docker pushed");
 
-requireCommitted(args.flags.has("--ignore-uncommitted"));
+const before = tree(build.kind === "jib");
+if (before.changes) say(`A check build: the tree has changes git does not have, so the image is dirty:\n${before.changes}`);
 
-if (build.kind === "dockerfile") {
-  const revision = headRevision();
-  const { command, reference, platform } = await dockerfileBuild(build.dockerfile, revision, "--load");
-  await run(command);
-  if (args.dryRun) {
-    say(`dry run: would record ${reference} as the last build`);
-  } else {
-    if (capture(["docker", "image", "inspect", reference]).code !== 0) die(1, `the build did not load ${reference} into Docker`);
-    recordBuild({ image: reference, pushed: false, revision, ...(platform ? { platform } : {}) });
-  }
-  console.log(tagOf(reference));
-} else {
-  const gradlew = existsSync(join(projectDir, "gradlew")) ? "./gradlew" : "gradle";
-  await run([gradlew, ...(await getList("docker", "spec.buildTasks"))]);
+if (build.kind === "jib") {
+  deprecatedJib("buildTasks");
+  await run([gradlew(), ...build.buildTasks!]);
   if (args.dryRun) process.exit(0);
   const output = Bun.file(join(projectDir, "build", "jib-image.json"));
   if (!(await output.exists())) die(1, "no build/jib-image.json; has the image been built?");
   const image = String((await output.json()).image);
-  const revision = capture(["git", "rev-parse", "HEAD"]).stdout.trim() || undefined;
-  recordBuild({ image, pushed: false, revision });
+  recordBuild({ image, pushed: false, revision: before.revision || undefined, dirty: dirtyBetween(before, tree(true)) });
   console.log(tagOf(image));
+  process.exit(0);
 }
+
+const appDirty = build.kind === "dockerfile" ? await requireAppBuilt(before.revision) : false;
+const image = await imageName();
+let tag = newTag(before.changes !== "" || appDirty);
+let platform: string | undefined;
+if (build.kind === "dockerfile") {
+  const docker = await dockerfileBuild(build.dockerfile, `${image}:${tag}`, before.revision, before.changes !== "" || appDirty, "--load");
+  platform = docker.platform;
+  await run(docker.command);
+} else {
+  for (const command of filled(build.built!, image, tag)) await run(command);
+}
+if (args.dryRun) {
+  say(`dry run: would check Docker has ${image}:${tag} and record it`);
+  console.log(tag);
+  process.exit(0);
+}
+if (capture(["docker", "image", "inspect", `${image}:${tag}`]).code !== 0) die(1, `the build did not load ${image}:${tag} into Docker`);
+
+const dirty = dirtyBetween(before, tree()) || appDirty;
+if (dirty && !tag.endsWith("-dirty")) {
+  // The tree changed during the build: what went in is not the commit.
+  say("The tree changed during the build, so the image is dirty");
+  const clean = tag;
+  tag = `${tag}-dirty`;
+  await run(["docker", "tag", `${image}:${clean}`, `${image}:${tag}`]);
+}
+recordBuild({ image: `${image}:${tag}`, pushed: false, revision: before.revision, dirty, ...(platform ? { platform } : {}) });
+console.log(tag);

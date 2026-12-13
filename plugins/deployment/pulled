@@ -5,10 +5,11 @@
 // - With spec.push: false in docker.yaml, no registry: copies the image the deployment files pin (see deployment
 //   pinned) from this computer's Docker, with docker save | ssh <host> docker load. Nothing is copied when the
 //   host has it, and an image built for another platform than the host's is refused.
-// The running service is not touched.
+// Refuses a dirty build, a check build written into the deployment files by hand: a tag ending in -dirty, or the
+// last build when it is that image and is dirty. The running service is not touched.
 import { join } from "node:path";
 import { serviceImage } from "../../lib/compose.ts";
-import { pushes } from "../../lib/image.ts";
+import { lastBuild, pushes } from "../../lib/image.ts";
 import { capture, deployDir, die, get, getList, host, parseArgs, run, say } from "../../lib/plugin.ts";
 
 const args = parseArgs();
@@ -16,15 +17,19 @@ const target = await host(args.context);
 const remoteDir = await get(`${args.context}/deployment`, "spec.remoteDir");
 const service = await get(`${args.context}/deployment`, "spec.service");
 
-if (await pushes()) {
-  await run(["ssh", target, `cd '${remoteDir}' && docker compose pull '${service}'`]);
-  process.exit(0);
-}
-
 const dir = await deployDir(args.context);
 const files = await getList(`${args.context}/deployment`, "spec.files");
 const image = serviceImage(await Bun.file(join(dir, files[0])).text(), service);
 if (!image) die(1, `no image for service ${service} in ${join(dir, files[0])}`);
+const last = await lastBuild();
+if (image.endsWith("-dirty") || (last?.dirty && last.image === image)) {
+  die(1, `${image} is dirty: a check build, which is not deployed. Commit, then run wannabe released`);
+}
+
+if (await pushes()) {
+  await run(["ssh", target, `cd '${remoteDir}' && docker compose pull '${service}'`]);
+  process.exit(0);
+}
 
 const copy = ["bash", "-c", `set -o pipefail; docker save '${image}' | gzip | ssh '${target}' 'gunzip | docker load'`];
 if (args.dryRun) {

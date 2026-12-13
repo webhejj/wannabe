@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -48,3 +48,63 @@ export function git(cwd: string, ...args: string[]): string {
 }
 
 export const plugin = (usage: string, body: string) => `#!/bin/sh\n# wannabe: ${usage}\n#\n# Details.\n${body}\n`;
+
+/**
+ * A docker command that logs its arguments. `imagetools inspect` fails when FAKE_DOCKER_UNPUSHED is set, and
+ * `image inspect` when FAKE_DOCKER_MISSING is.
+ */
+export const FAKE_DOCKER = `#!/bin/sh
+echo "$@" >> "$FAKE_DOCKER_LOG"
+if [ "$2" = imagetools ] && [ -n "$FAKE_DOCKER_UNPUSHED" ]; then echo "not found" >&2; exit 1; fi
+if [ "$1" = image ] && [ "$2" = inspect ] && [ -n "$FAKE_DOCKER_MISSING" ]; then echo "no such image" >&2; exit 1; fi
+exit 0
+`;
+
+const RELEASE_COMPOSE = "services:\n  app:\n    image: registry.example.com/app:1\n";
+
+/**
+ * A committed project with `files` (docker.yaml building docker/Dockerfile by default), beside an infra repository
+ * with an upstream, and a fake docker on the PATH logging to `log`. dist/ and *.ignored are ignored by git.
+ */
+export function releaseProject(files: Record<string, string> = {}) {
+  const root = scratch();
+  const seed = join(root, "seed");
+  write(seed, { "test/app/compose.yml": RELEASE_COMPOSE });
+  git(seed, "init", "-q", "-b", "main");
+  git(seed, "add", ".");
+  git(seed, "commit", "-q", "-m", "seed");
+  git(root, "clone", "-q", "--bare", seed, "origin.git");
+  git(root, "clone", "-q", join(root, "origin.git"), "infra");
+
+  const project = join(root, "app");
+  write(project, {
+    ".gitignore": "dist/\n*.ignored\n",
+    "docker/Dockerfile": "FROM scratch\n",
+    "src/main.txt": "v1\n",
+    ".wannabe/docker.yaml": "kind: DockerImage\nspec:\n  dockerfile: docker/Dockerfile\n  image: registry.example.com/app\n",
+    ".wannabe/test/context.yaml": "kind: Context\nspec:\n  endpoints: {}\n",
+    ".wannabe/test/deployment.yaml":
+      "kind: Deployment\nspec:\n  dir: ../infra/test/app\n  files: [compose.yml]\n  service: app\n  remoteDir: /x\n  readiness: http://x\n",
+    ...files,
+  });
+  git(project, "init", "-q", "-b", "main");
+  git(project, "add", ".");
+  git(project, "commit", "-q", "-m", "app");
+
+  const bin = join(root, "bin");
+  write(bin, { docker: FAKE_DOCKER });
+  const log = join(root, "docker.log");
+  const env = { PATH: `${bin}:${process.env.PATH}`, FAKE_DOCKER_LOG: log };
+  return { root, project, infra: join(root, "infra"), env, log };
+}
+
+/** The lines a fake docker logged, empty when it never ran. */
+export const logged = (log: string): string[] => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : []);
+
+/** A JSON file of the project's .wannabe/.state/. */
+export const state = (project: string, name: string) => JSON.parse(readFileSync(join(project, ".wannabe/.state", name), "utf8"));
+
+/** Writes a JSON file into the project's .wannabe/.state/, ignored by git as wannabe's own records are. */
+export function writeState(project: string, name: string, value: unknown): void {
+  write(project, { ".wannabe/.state/.gitignore": "*\n", [`.wannabe/.state/${name}`]: JSON.stringify(value) });
+}

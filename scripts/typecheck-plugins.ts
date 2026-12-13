@@ -12,6 +12,7 @@ const scratch = mkdtempSync(join(tmpdir(), "wannabe-typecheck-"));
 function copyPlugins(dir: string): void {
   for (const entry of readdirSync(dir)) {
     const path = join(dir, entry);
+    if (entry.startsWith(".") || entry.endsWith(".md")) continue;
     if (statSync(path).isDirectory()) copyPlugins(path);
     else cpSync(path, join(scratch, `${relative(root, path)}.ts`));
   }

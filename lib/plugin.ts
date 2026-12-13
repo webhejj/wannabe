@@ -190,12 +190,16 @@ export async function step(...words: string[]): Promise<boolean> {
   return true;
 }
 
-/** Runs the Gradle tasks .wannabe/gradle.yaml lists for a command of the gradle group. */
+/** Runs the Gradle tasks .wannabe/gradle.yaml lists for a command of the gradle group; deprecated, saying so. */
 export async function gradle(command: string): Promise<void> {
   parseArgs(process.argv.slice(2), { context: "none" });
   const tasks = await readValue(wannabeDir, "gradle", `spec.tasks.${command}`);
   if (tasks === undefined) die(3, `no Gradle tasks for '${command}' in .wannabe/gradle.yaml`);
   const list = Array.isArray(tasks) ? tasks.map(String) : [String(tasks)];
   const gradlew = existsSync(join(projectDir, "gradlew")) ? "./gradlew" : "gradle";
+  say(
+    `wannabe gradle ${command} and .wannabe/gradle.yaml are deprecated, and go in the next version: put ` +
+      `spec.${command}: [[${gradlew}, ${list.join(", ")}]] in .wannabe/build.yaml, and run wannabe app ${command}`,
+  );
   await run([gradlew, ...list]);
 }

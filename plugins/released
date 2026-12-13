@@ -1,15 +1,28 @@
 #!/usr/bin/env bun
-// wannabe: --to <context> [--ignore-uncommitted] [--dry-run] — gradle built, docker built, docker pushed, deployment pinned
+// wannabe: --to <context> [--dry-run] — app built, docker built, docker pushed, deployment pinned
 //
-// Runs the release steps in order, stopping at the first that fails and naming it:
-// gradle built, docker built, docker pushed, deployment pinned. A step with nothing to do here answers 3 and is
-// skipped: gradle built without .wannabe/gradle.yaml, docker built for Jib without spec.buildTasks (docker pushed
-// then builds and pushes), docker pushed with spec.push: false. Nothing on any host changes;
-// the deployment's files in the infra repo end up pointing at the new image.
-import { parseArgs, step } from "../lib/plugin.ts";
+// Makes a release build: refuses a dirty tree (modified files, or new files git does not ignore) before the first
+// step. Then runs the steps in order, stopping at the first that fails and naming it: app built, docker built,
+// docker pushed, deployment pinned. A step with nothing to do here answers 3 and is skipped: app built without
+// spec.built in .wannabe/build.yaml, docker built when docker.yaml only pushes in one step, docker pushed with
+// spec.push: false. A project with only the deprecated .wannabe/gradle.yaml runs gradle built instead of app built.
+// Nothing on any host changes; the deployment's files in the infra repo end up pointing at the new image.
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { die, parseArgs, say, step, wannabeDir } from "../lib/plugin.ts";
+import { tree } from "../lib/tree.ts";
 
-const args = parseArgs(process.argv.slice(2), { flags: ["--ignore-uncommitted"] });
-await step("gradle", "built");
-await step("docker", "built", ...args.flags);
-await step("docker", "pushed", ...args.flags);
+const args = parseArgs(process.argv.slice(2));
+const { changes } = tree();
+if (changes) {
+  say(changes);
+  die(1, "the tree is dirty, with changes git does not have: a release is built from a commit. Commit or stash them, then run it again");
+}
+// pinned, in a dry run, then knows docker built made nothing to pin yet.
+process.env.WANNABE_RELEASING = "1";
+
+const gradleOnly = !existsSync(join(wannabeDir, "build.yaml")) && existsSync(join(wannabeDir, "gradle.yaml"));
+await step(gradleOnly ? "gradle" : "app", "built");
+await step("docker", "built");
+await step("docker", "pushed");
 await step("deployment", "pinned", "--to", args.context);
