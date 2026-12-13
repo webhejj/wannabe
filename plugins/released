@@ -6,6 +6,7 @@
 // docker pushed, deployment pinned. A step with nothing to do here answers 3 and is skipped: app built without
 // spec.built in .wannabe/build.yaml, docker built when docker.yaml only pushes in one step, docker pushed with
 // spec.push: false. A project with only the deprecated .wannabe/gradle.yaml runs gradle built instead of app built.
+// Runs no tests: app tested is a step of its own.
 // Nothing on any host changes; the deployment's files in the infra repo end up pointing at the new image.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
