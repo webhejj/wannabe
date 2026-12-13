@@ -34,7 +34,7 @@ spec:
 
 | Field                          | Used by                                | Meaning                                                                                                               |
 |--------------------------------|----------------------------------------|-----------------------------------------------------------------------------------------------------------------------|
-| `spec.dir`                     | `pinned`, `synced`, `committed`        | The compose directory, usually in a separate infra repository beside the project. Its git repository is found from it |
+| `spec.dir`                     | `pinned`, `synced`, `committed`        | The compose directory, usually in a separate infra repository beside the project: relative to the project, or absolute, which ties the file to one computer. Its git repository is found from it |
 | `spec.files`                   | `pinned`, `committed`, `pulled`        | The files in `dir` whose `image:` line a release rewrites, and that `committed` commits. `pulled` reads the pinned image from the first |
 | `spec.remoteDir`               | `synced`, `pulled`, `running`, `stopped`, `ready` | Where `dir` is copied to on the host                                                                                  |
 | `spec.service`                 | `pinned`, `pulled`, `running`, `stopped`, `ready` | The compose service                                                                                                   |

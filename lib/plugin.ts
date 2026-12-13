@@ -5,7 +5,7 @@
  * Exit codes: 0 success, 1 failure, 2 wrong call, 3 not possible in this context.
  */
 import { existsSync } from "node:fs";
-import { join, relative } from "node:path";
+import { isAbsolute, join, relative } from "node:path";
 import { formatValue, readValue } from "../src/config.ts";
 
 export const home = process.env.WANNABE_HOME ?? join(import.meta.dir, "..");
@@ -132,9 +132,10 @@ export async function host(context: string): Promise<string> {
   return value;
 }
 
-/** The context's deployment directory, spec.dir in deployment.yaml, resolved against the project. */
+/** The context's deployment directory, spec.dir in deployment.yaml: relative to the project, or absolute. */
 export async function deployDir(context: string): Promise<string> {
-  const dir = join(projectDir, await get(`${context}/deployment`, "spec.dir"));
+  const given = await get(`${context}/deployment`, "spec.dir");
+  const dir = isAbsolute(given) ? given : join(projectDir, given);
   if (!existsSync(dir)) die(1, `deployment directory for ${context} not found: ${dir}`);
   return dir;
 }
