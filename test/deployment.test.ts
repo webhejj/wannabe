@@ -41,6 +41,15 @@ describe("deployment pinned", () => {
     expect(refused.stderr).toContain("the last build is local/app:3");
   });
 
+  test("takes an absolute spec.dir as it is", () => {
+    const { project, infra } = setup();
+    write(project, {
+      ".wannabe/test/deployment.yaml": `kind: Deployment\nspec:\n  dir: ${join(infra, "test/app")}\n  files: [compose.yml]\n  service: app\n  remoteDir: /x\n  readiness: http://x\n`,
+    });
+    expect(wannabe(project, ["deployment", "pinned", "--to", "test", "--tag", "abs"]).code).toBe(0);
+    expect(readFileSync(join(infra, "test/app/compose.yml"), "utf8")).toContain("app:abs");
+  });
+
   test("refuses when the infra repo is behind its upstream", () => {
     const { project, infra, origin } = setup();
     const other = join(origin, "..", "other");
