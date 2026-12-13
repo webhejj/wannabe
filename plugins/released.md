@@ -12,6 +12,9 @@ deployment pinned   the infra repo's compose files name its tag
 A project that still has only the deprecated `.wannabe/gradle.yaml` gets `gradle built` instead of `app built`,
 with a line saying how to move to build.yaml.
 
+`released` runs no tests: `app tested` is a step of its own. Run it, or have CI run it, before releasing; a
+project that wants its tests to stop a release puts them under `spec.built` instead.
+
 Before the first step, `released` refuses a dirty tree: modified files, or new files git does not ignore.
 Commit, or stash, and run it again. A tree that changes during the release makes the build dirty, and
 `docker pushed` or `deployment pinned`, which each refuse a dirty build, stops it there.

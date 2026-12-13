@@ -85,7 +85,8 @@ spec:
 | `spec.built`, `tested`, `unit-tested`, `cleaned`   | The commands each runs: a list of commands, each a list of arguments, run in order in the project directory, without a shell. The first that fails stops it. Name the program as it is found from the project, such as `./gradlew` |
 | `spec.outputs`                                     | Optional. The files or directories `built` makes, relative to the project. `app built` fails when one is missing after its commands, and records a SHA-256 of each |
 
-Only `app built` is recorded and checked; the others run and report.
+Only `app built` is recorded and checked; the others run and report. `released` runs only `app built`, so tests
+that must pass before every release go under `spec.built`.
 
 ## The record
 
