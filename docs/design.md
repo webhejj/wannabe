@@ -58,6 +58,11 @@ disappear. For applications that will never run on one, wannabe is the permanent
   `compose synced`, so the command keeps its name when compose is replaced.
 - **Two built-ins, `helped` and `self`**, and the names of wannabe's own doc topics, are reserved, so every other
   name belongs to plugins.
+- **Deploy facts can live with the infra, through includes**, while commands run from the application's checkout.
+  GitOps tools point the other way: the environment repository names the application, and a controller clones it
+  by URL. wannabe pushes from a developer's computer and builds in the application's checkout, so it needs both
+  checkouts at once, and the application holds the pointer: a symlink, since only the checkout's location differs
+  between computers. A host needs nothing from wannabe, so `.wannabe/` is never copied to one.
 - **Committing a deployment is a separate step**, never part of the `deployed` shortcut: it records that the
   environment was verified.
 - **Whether an image goes to a registry is said once, in docker.yaml**, not per host. The host does not care
