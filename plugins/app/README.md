@@ -118,6 +118,9 @@ spec:
   readiness: http://localhost:8080/actuator/health/readiness
   liveness: http://localhost:8080/actuator/health/liveness
   startTimeoutSeconds: 300
+  env:
+    APP_OIDC_CLIENT_SECRET: { secret: oidc-client-secret }
+    SPRING_PROFILES_ACTIVE: local
 ```
 
 | Field                      | Used by                         | Meaning                                                                                                                                                                       |
@@ -127,6 +130,7 @@ spec:
 | `spec.readiness`           | `running`, `reloaded`, `ready`  | A URL that answers 200 once the application serves. Its port is where the application listens: wannabe refuses to start a second one when something else is listening there |
 | `spec.liveness`            | `ready`                         | Optional. A URL that answers 200 while the application is alive; only used to say why it is not ready                                                                        |
 | `spec.startTimeoutSeconds` | `running`, `reloaded`           | How long to wait for readiness; 300 when left out                                                                                                                             |
+| `spec.env`                 | `running`, `reloaded`           | Optional. Environment variables for `command`, added to wannabe's own. A value is a string, or `{ secret: <name> }` for a secret declared in [secrets.yaml](../secret/README.md#secretsyaml) |
 
 The commands:
 
@@ -137,6 +141,11 @@ wannabe app reloaded --to local   # run the reloadCommand, or stop and start aga
 wannabe app stopped --to local    # stop what wannabe started; anything else on the port is left alone
 wannabe app errors --in local     # the error lines logged since the last start or reload, on stdout
 ```
+
+`spec.env` is set for `command` only, not for `reloadCommand`, and not for wannabe's caller. Before starting
+anything, `running` and `reloaded` look every secret up, as [secret](../secret/README.md#secrets-in-the-apps-environment)
+describes; one that is missing or undeclared stops them, naming it. A dry run lists the variables and where each
+value would come from, never a value, and runs no secret's command.
 
 wannabe only stops what it started. When something else listens on the port, such as a run from the IDE,
 `running` and `reloaded` answer with exit code 3 and leave it alone. The pid and the log are kept in
@@ -245,5 +254,6 @@ spec:
 ## For agents
 
 - `app built` builds uncommitted work and marks it dirty; that is a check build, and fine to run any time.
+- The app gets its secrets from `spec.env` through `app running`; never read the secrets yourself to set them.
 - Do not run the commands under `spec.built` by hand before a release: `released` runs `app built` itself, and an
   output made outside it is refused.
