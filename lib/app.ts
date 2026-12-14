@@ -89,8 +89,8 @@ export async function answers(url: string): Promise<boolean> {
   return capture(["curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", "--max-time", "2", url]).stdout === "200";
 }
 
-/** Starts the command in the background with a fresh log, records its pid, and returns it. */
-export function start(a: App): number {
+/** Starts the command in the background with a fresh log and `env` added, records its pid, and returns it. */
+export function start(a: App, env: Record<string, string> = {}): number {
   mkdirSync(a.stateDir, { recursive: true });
   writeFileSync(join(a.stateDir, ".gitignore"), "*\n");
   const log = openSync(a.logFile, "w");
@@ -99,7 +99,7 @@ export function start(a: App): number {
     cwd: projectDir,
     detached: true,
     stdio: ["ignore", log, log],
-    env: process.env,
+    env: { ...process.env, ...env },
   });
   if (!child.pid) die(1, `could not start: ${a.command.join(" ")}`);
   child.unref();
@@ -184,9 +184,9 @@ export function refuseForeign(a: App): void {
 }
 
 /** Starts the app and waits for it; prints its URL on stdout when ready, exits 1 when not. */
-export async function startAndWait(a: App): Promise<void> {
+export async function startAndWait(a: App, env: Record<string, string> = {}): Promise<void> {
   say(`Starting: ${a.command.join(" ")} (log: ${a.logFile})`);
-  const pid = start(a);
+  const pid = start(a, env);
   const ready = await waitReady(a, pid);
   reportErrors(a, ready ? "Errors logged during startup:" : "Errors in the log:");
   if (!ready) process.exit(1);

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { basename, join } from "node:path";
 import { git, scratch, wannabe } from "./helpers.ts";
 
 const SECRETS = `kind: Secrets
@@ -185,5 +185,173 @@ echo '{"image":"registry.example.com/app:7","imagePushed":true}' > build/jib-ima
   test("a dry run signs in to nothing and reads no secret", () => {
     const run = wannabe(project(), ["docker", "pushed", "--dry-run"], "wannabe", { WANNABE_SECRET_STORE: scratch() });
     expect(run.stderr).toContain("would sign in to registry.example.com");
+  });
+});
+
+/** Where the private store keeps one secret of a project filed under `key`. */
+const stored = (store: string, key: string, name: string) => join(store, `wannabe_${key}.${name}`);
+
+describe("the store keeps a project's secrets under metadata.name", () => {
+  const named = (name: string) => `kind: Secrets\nmetadata:\n  name: ${name}\nspec:\n  tok: {}\n`;
+
+  test("stored files a secret under metadata.name", () => {
+    const project = scratch({ ".wannabe/secrets.yaml": named("my-app") });
+    const store = scratch();
+    expect(wannabe(project, ["secret", "stored", "tok"], "wannabe", { WANNABE_SECRET_STORE: store }, "v").code).toBe(0);
+    expect(readFileSync(stored(store, "my-app", "tok"), "utf8")).toBe("v");
+  });
+
+  test("without metadata.name, under the folder's name", () => {
+    const project = scratch({ ".wannabe/secrets.yaml": "kind: Secrets\nspec:\n  tok: {}\n" });
+    const store = scratch();
+    wannabe(project, ["secret", "stored", "tok"], "wannabe", { WANNABE_SECRET_STORE: store }, "v");
+    expect(existsSync(stored(store, basename(project), "tok"))).toBe(true);
+  });
+
+  test("two projects in folders of the same name do not share their secrets", () => {
+    const parent = scratch({ "a/app/.wannabe/secrets.yaml": named("first"), "b/app/.wannabe/secrets.yaml": named("second") });
+    const store = scratch();
+    wannabe(join(parent, "a/app"), ["secret", "stored", "tok"], "wannabe", { WANNABE_SECRET_STORE: store }, "v");
+    expect(wannabe(join(parent, "b/app"), ["secret", "checked"], "wannabe", { WANNABE_SECRET_STORE: store }).stdout).toContain(
+      "tok\tMISSING",
+    );
+  });
+
+  test("a secret under the folder's name is moved the first time it is read", () => {
+    const parent = scratch({ "app/.wannabe/secrets.yaml": named("my-app") });
+    const project = join(parent, "app");
+    const store = scratch({ "wannabe_app.tok": "old-value" });
+    const checked = wannabe(project, ["secret", "checked"], "wannabe", { WANNABE_SECRET_STORE: store });
+    expect(checked.code).toBe(0);
+    expect(checked.stdout).toContain("tok\tin the secret store");
+    expect(checked.stderr).toContain("moved 'tok'");
+    expect(checked.stdout + checked.stderr).not.toContain("old-value");
+    expect(readFileSync(stored(store, "my-app", "tok"), "utf8")).toBe("old-value");
+    expect(existsSync(stored(store, "app", "tok"))).toBe(false);
+  });
+
+  test("a dry run moves nothing, and still finds the secret", () => {
+    const parent = scratch({ "app/.wannabe/secrets.yaml": named("my-app") });
+    const store = scratch({ "wannabe_app.tok": "old-value" });
+    const checked = wannabe(join(parent, "app"), ["secret", "checked", "--dry-run"], "wannabe", { WANNABE_SECRET_STORE: store });
+    expect(checked.stdout).toContain("tok\tin the secret store");
+    expect(existsSync(stored(store, "app", "tok"))).toBe(true);
+    expect(existsSync(stored(store, "my-app", "tok"))).toBe(false);
+  });
+
+  test("forgotten removes the secret from both places", () => {
+    const parent = scratch({ "app/.wannabe/secrets.yaml": named("my-app") });
+    const store = scratch({ "wannabe_app.tok": "old", "wannabe_my-app.tok": "new" });
+    expect(wannabe(join(parent, "app"), ["secret", "forgotten", "tok"], "wannabe", { WANNABE_SECRET_STORE: store }).code).toBe(0);
+    expect(existsSync(stored(store, "app", "tok"))).toBe(false);
+    expect(existsSync(stored(store, "my-app", "tok"))).toBe(false);
+  });
+});
+
+describe("secret stored --pasted", () => {
+  // A stand-in clipboard: pbpaste prints what the test put there, and logs that it was asked.
+  const clipboard = (value: string) =>
+    scratch({ pbpaste: `#!/bin/sh\nprintf '%s' '${value}'\necho pasted >> "$(dirname "$0")/asked"\n` });
+
+  test("stores what the clipboard holds, never prints it, and leaves the clipboard alone", () => {
+    const { run, store } = setup();
+    const bin = clipboard("from-the-clipboard");
+    const result = run(["secret", "stored", "acr-token", "--pasted"], { PATH: `${bin}:${process.env.PATH}` });
+    expect(result.code).toBe(0);
+    expect(result.stdout + result.stderr).not.toContain("from-the-clipboard");
+    expect(readFileSync(join(bin, "asked"), "utf8").trim()).toBe("pasted");
+    const file = readdirSync(store).find((name) => name.endsWith(".acr-token"));
+    expect(readFileSync(join(store, file ?? "none"), "utf8")).toBe("from-the-clipboard");
+  });
+
+  test("an empty clipboard stores nothing", () => {
+    const { run } = setup();
+    const result = run(["secret", "stored", "acr-token", "--pasted"], { PATH: `${clipboard("")}:${process.env.PATH}` });
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("nothing stored");
+  });
+
+  test("a dry run reads no clipboard", () => {
+    const { run } = setup();
+    const bin = clipboard("x");
+    expect(run(["secret", "stored", "acr-token", "--pasted", "--dry-run"], { PATH: `${bin}:${process.env.PATH}` }).code).toBe(0);
+    expect(existsSync(join(bin, "asked"))).toBe(false);
+  });
+});
+
+describe("secret generated", () => {
+  const GENERATED = `kind: Secrets\nmetadata:\n  name: gen\nspec:\n  key: {}\n  kept:\n    command: [sh, -c, "echo x"]\n`;
+  const generate = (args: string[] = [], store = scratch()) => {
+    const project = scratch({ ".wannabe/secrets.yaml": GENERATED });
+    const run = wannabe(project, ["secret", "generated", "key", ...args], "wannabe", { WANNABE_SECRET_STORE: store });
+    const file = stored(store, "gen", "key");
+    return { run, store, project, value: existsSync(file) ? readFileSync(file, "utf8") : "" };
+  };
+
+  test("by default, 32 letters and digits, with both; never printed", () => {
+    const { run, value } = generate();
+    expect(run.code).toBe(0);
+    expect(value).toMatch(/^[A-Za-z0-9]{32}$/);
+    expect(value).toMatch(/[A-Za-z]/);
+    expect(value).toMatch(/[0-9]/);
+    expect(run.stdout + run.stderr).not.toContain(value);
+  });
+
+  test("two values are not the same", () => {
+    expect(generate().value).not.toBe(generate().value);
+  });
+
+  test("--length and --chars choose the length and the characters", () => {
+    const { run, value } = generate(["--length", "64", "--chars", "lower,digits"]);
+    expect(run.code).toBe(0);
+    expect(value).toMatch(/^[a-z0-9]{64}$/);
+  });
+
+  test("every set listed appears at least once", () => {
+    for (let i = 0; i < 10; i++) {
+      const { value } = generate(["--length", "16", "--chars", "lower,upper,digits,symbols"]);
+      expect(value).toHaveLength(16);
+      expect(value).toMatch(/[a-z]/);
+      expect(value).toMatch(/[A-Z]/);
+      expect(value).toMatch(/[0-9]/);
+      expect(value).toMatch(/[^A-Za-z0-9]/);
+    }
+  });
+
+  test("symbols leave out quotes, backslash, $ and the backtick", () => {
+    const { value } = generate(["--length", "400", "--chars", "symbols"]);
+    expect(value).toHaveLength(400);
+    expect(value).toMatch(/^[!#%&()*+,\-./:;<=>?@[\]^_{|}~]+$/);
+  });
+
+  test("a length under 16, or an unknown set, is a wrong call", () => {
+    expect(generate(["--length", "15"]).run.code).toBe(2);
+    expect(generate(["--chars", "emoji"]).run.code).toBe(2);
+    expect(generate(["--length", "many"]).run.code).toBe(2);
+  });
+
+  test("refuses a secret that has a value; --replace makes a new one", () => {
+    const store = scratch();
+    const first = generate([], store).value;
+    const again = generate([], store);
+    expect(again.run.code).toBe(1);
+    expect(again.run.stderr).toContain("--replace");
+    expect(again.value).toBe(first);
+    const replaced = generate(["--replace"], store);
+    expect(replaced.run.code).toBe(0);
+    expect(replaced.value).not.toBe(first);
+  });
+
+  test("refuses a secret that declares a command", () => {
+    const project = scratch({ ".wannabe/secrets.yaml": GENERATED });
+    const run = wannabe(project, ["secret", "generated", "kept"], "wannabe", { WANNABE_SECRET_STORE: scratch() });
+    expect(run.code).toBe(1);
+    expect(run.stderr).toContain("command");
+  });
+
+  test("a dry run stores nothing", () => {
+    const { run, value } = generate(["--dry-run"]);
+    expect(run.code).toBe(0);
+    expect(value).toBe("");
   });
 });

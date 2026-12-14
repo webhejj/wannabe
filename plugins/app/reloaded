@@ -5,16 +5,20 @@
 // and answering again. A failing command (a compile error) leaves the app running what it ran before; no
 // restart within 10s is a failure too.
 //
-// Without it: app stopped, then app running; the command builds what changed as it starts.
+// Without it: app stopped, then app running; the command builds what changed as it starts, with spec.env as
+// app running gives it, every secret looked up before the app is stopped.
 //
 // Starts the app when nothing runs; exit 3 when something wannabe did not start is on the port.
 import { app, ownedPid, refuseForeign, reloadInPlace, startAndWait, stop } from "../../lib/app.ts";
 import { die, parseArgs, say } from "../../lib/plugin.ts";
+import { secretEnv } from "../../lib/secret.ts";
 
 const args = parseArgs();
 const a = await app(args.context);
 const pid = ownedPid(a);
 if (!pid) refuseForeign(a);
+const inPlace = Boolean(pid && a.reloadCommand);
+const env = inPlace ? {} : await secretEnv(a.context, args.dryRun);
 if (args.dryRun) {
   if (pid && a.reloadCommand) say(`dry run: ${a.reloadCommand.join(" ")}, then wait for ${a.readiness} to go down and answer again`);
   else {
@@ -31,4 +35,4 @@ if (pid) {
   say(`Stopping pid ${pid}`);
   if (!(await stop(a, pid))) die(1, `something still listens on :${a.port}`);
 }
-await startAndWait(a);
+await startAndWait(a, env);
