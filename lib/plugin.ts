@@ -6,7 +6,7 @@
  */
 import { existsSync } from "node:fs";
 import { isAbsolute, join, relative } from "node:path";
-import { formatValue, readValue } from "../src/config.ts";
+import { configBase, contextNames, formatValue, onConfigError, readValue, sources } from "../src/config.ts";
 
 export const home = process.env.WANNABE_HOME ?? join(import.meta.dir, "..");
 export const projectDir = process.env.WANNABE_PROJECT_DIR ?? "";
@@ -31,6 +31,9 @@ export function die(code: number, message: string): never {
   say(`${commandName}: ${message}`);
   process.exit(code);
 }
+
+// A context or a file in two places, or a secret declared twice, stops the command.
+onConfigError((message) => die(1, message));
 
 export interface Args {
   /** From --to, --from or --in: the last one given. */
@@ -67,8 +70,11 @@ export function parseArgs(
   if (args.dryRun) process.env.WANNABE_DRY_RUN = "1";
   if (declared.context !== "none") {
     if (!args.context) die(2, "which context? --to <context>");
+    const known = contextNames(wannabeDir);
     for (const context of Object.values(args.contexts)) {
-      if (!existsSync(join(wannabeDir, context))) die(2, `no context '${context}' in ${wannabeDir}`);
+      if (known.includes(context)) continue;
+      const broken = sources(wannabeDir).broken.map((link) => `; ${link.label} points to ${link.target}, which is not a folder`);
+      die(2, `no context '${context}' in ${wannabeDir}${broken.join("")}`);
     }
   }
   return args;
@@ -132,10 +138,18 @@ export async function host(context: string): Promise<string> {
   return value;
 }
 
-/** The context's deployment directory, spec.dir in deployment.yaml: relative to the project, or absolute. */
+/**
+ * A path from .wannabe/<file>.yaml: absolute as it is, relative to the root of the checkout holding the file (the
+ * project, or the infra repository holding an included folder).
+ */
+export function configPath(file: string, given: string): string {
+  return isAbsolute(given) ? given : join(configBase(wannabeDir, file), given);
+}
+
+/** The context's deployment directory, spec.dir in deployment.yaml. */
 export async function deployDir(context: string): Promise<string> {
   const given = await get(`${context}/deployment`, "spec.dir");
-  const dir = isAbsolute(given) ? given : join(projectDir, given);
+  const dir = configPath(`${context}/deployment`, given);
   if (!existsSync(dir)) die(1, `deployment directory for ${context} not found: ${dir}`);
   return dir;
 }

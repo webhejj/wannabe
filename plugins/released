@@ -8,8 +8,7 @@
 // spec.push: false. A project with only the deprecated .wannabe/gradle.yaml runs gradle built instead of app built.
 // Runs no tests: app tested is a step of its own.
 // Nothing on any host changes; the deployment's files in the infra repo end up pointing at the new image.
-import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { hasConfig } from "../src/config.ts";
 import { die, parseArgs, say, step, wannabeDir } from "../lib/plugin.ts";
 import { tree } from "../lib/tree.ts";
 
@@ -22,7 +21,7 @@ if (changes) {
 // pinned, in a dry run, then knows docker built made nothing to pin yet.
 process.env.WANNABE_RELEASING = "1";
 
-const gradleOnly = !existsSync(join(wannabeDir, "build.yaml")) && existsSync(join(wannabeDir, "gradle.yaml"));
+const gradleOnly = !hasConfig(wannabeDir, "build") && hasConfig(wannabeDir, "gradle");
 await step(gradleOnly ? "gradle" : "app", "built");
 await step("docker", "built");
 await step("docker", "pushed");

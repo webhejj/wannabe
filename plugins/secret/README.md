@@ -13,7 +13,9 @@ prints a value.
 
 ## secrets.yaml
 
-`.wannabe/secrets.yaml`. Declares the secrets a project needs, and never holds one: the file is committed.
+`.wannabe/secrets.yaml`. Declares the secrets a project needs, and never holds one: the file is committed. An
+[included folder](../../docs/config.md#includes) can declare more, such as the secrets of the contexts it holds; they are
+added to the project's.
 
 ```yaml
 apiVersion: wannabe/v1alpha1

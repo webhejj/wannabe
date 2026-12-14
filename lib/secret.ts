@@ -8,9 +8,9 @@
  *
  * WANNABE_SECRET_STORE=<directory> swaps the operating system's store for plain files, for tests.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { readValue } from "../src/config.ts";
+import { contextNames, hasConfig, readValue } from "../src/config.ts";
 import { die, projectDir, say, wannabeDir } from "./plugin.ts";
 
 export type Source = "environment" | "command" | "store";
@@ -232,9 +232,9 @@ export async function secretEnv(context: string, dryRun: boolean): Promise<Recor
 export async function secretUsers(): Promise<Map<string, string[]>> {
   const users = new Map<string, string[]>();
   const add = (secret: string, user: string) => users.set(secret, [...(users.get(secret) ?? []), user]);
-  for (const context of readdirSync(wannabeDir || ".", { withFileTypes: true }).filter((entry) => entry.isDirectory())) {
-    if (context.name.startsWith(".") || !existsSync(join(wannabeDir, context.name, "app.yaml"))) continue;
-    for (const { variable, secret } of await envEntries(context.name)) if (secret) add(secret, `${context.name}/app.yaml ${variable}`);
+  for (const context of contextNames(wannabeDir)) {
+    if (!hasConfig(wannabeDir, `${context}/app`)) continue;
+    for (const { variable, secret } of await envEntries(context)) if (secret) add(secret, `${context}/app.yaml ${variable}`);
   }
   for (const field of ["usernameSecret", "passwordSecret"]) {
     const secret = await readValue(wannabeDir, "docker", `spec.registry.${field}`);
