@@ -6,10 +6,14 @@
 // spec.startTimeoutSeconds (300 by default). Fails as soon as the command exits. Prints the log's error
 // lines even when the app comes up ready.
 //
+// spec.env adds variables for the command, a secret's value for each { secret: <name> }: every secret is looked up
+// before anything starts, and one that is missing or undeclared stops it. Values are never printed.
+//
 // Already started by wannabe: waits for it to be ready, starts nothing. Something else on the port (an
 // IDE's run): exit 3, and that run is left alone.
 import { app, ownedPid, refuseForeign, reportErrors, startAndWait, waitReady } from "../../lib/app.ts";
 import { parseArgs, say } from "../../lib/plugin.ts";
+import { secretEnv } from "../../lib/secret.ts";
 
 const args = parseArgs();
 const a = await app(args.context);
@@ -23,8 +27,9 @@ if (pid) {
   process.exit(0);
 }
 refuseForeign(a);
+const env = await secretEnv(a.context, args.dryRun);
 if (args.dryRun) {
   say(`dry run: ${a.command.join(" ")} (log: ${a.logFile}), then wait up to ${a.startTimeoutSeconds}s for ${a.readiness}`);
   process.exit(0);
 }
-await startAndWait(a);
+await startAndWait(a, env);
