@@ -1,7 +1,7 @@
 import { existsSync, lstatSync, mkdirSync, readlinkSync, rmSync, symlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
-import { formatValue, readValue } from "./config.ts";
+import { ConfigError, formatValue, readValue } from "./config.ts";
 import type { Env } from "./project.ts";
 
 export const SELF_COMMANDS = ["installed", "uninstalled", "updated", "completion", "get", "version"];
@@ -142,7 +142,13 @@ export async function version(env: Env): Promise<string> {
 export async function get(env: Env, args: string[]): Promise<string> {
   if (!env.wannabeDir) throw new ExitError(`${env.name}: no .wannabe/ here or in any directory above`, 2);
   if (args.length !== 2) throw new ExitError(`Usage: ${env.name} self get <file> <path>`, 2);
-  const value = await readValue(env.wannabeDir, args[0], args[1]);
+  let value: unknown;
+  try {
+    value = await readValue(env.wannabeDir, args[0], args[1]);
+  } catch (error) {
+    if (error instanceof ConfigError) throw new ExitError(`${env.name}: ${error.message}`, 1);
+    throw error;
+  }
   if (value === undefined) throw new ExitError("", 1);
   return formatValue(value);
 }

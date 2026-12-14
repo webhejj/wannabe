@@ -8,7 +8,7 @@
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { readValue } from "../src/config.ts";
+import { hasConfig, readValue } from "../src/config.ts";
 import { capture, die, get, getList, getOptional, projectDir, say, wannabeDir } from "./plugin.ts";
 
 export interface App {
@@ -32,8 +32,8 @@ export interface App {
 
 /** The context's application; exit 3 when the context has no app.yaml. */
 export async function app(context: string): Promise<App> {
-  if (!existsSync(join(wannabeDir, context, "app.yaml"))) {
-    if (existsSync(join(wannabeDir, context, "deployment.yaml"))) {
+  if (!hasConfig(wannabeDir, `${context}/app`)) {
+    if (hasConfig(wannabeDir, `${context}/deployment`)) {
       die(3, `wannabe does not run the app in '${context}'; it is deployed: wannabe deployment running --to ${context}`);
     }
     die(3, `context '${context}' has no app.yaml; wannabe does not run an app there`);

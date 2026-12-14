@@ -6,13 +6,13 @@
  * wannabe keeps the rules that hold for any project.
  */
 import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
-import { isAbsolute, join } from "node:path";
-import { readValue } from "../src/config.ts";
-import { capture, commandName, die, get, getOptional, projectDir, say, wannabeDir } from "./plugin.ts";
+import { join } from "node:path";
+import { hasConfig, readValue } from "../src/config.ts";
+import { capture, commandName, configPath, die, get, getOptional, projectDir, say, wannabeDir } from "./plugin.ts";
 
 /** Exit 3 unless the context's database.yaml allows this command, with the context's own reason when it has one. */
 export async function requireAllowed(context: string): Promise<void> {
-  if (!existsSync(join(wannabeDir, context, "database.yaml"))) {
+  if (!hasConfig(wannabeDir, `${context}/database`)) {
     die(3, `context '${context}' has no database.yaml; wannabe does not touch its database`);
   }
   const allow = ((await readValue(wannabeDir, `${context}/database`, "spec.allow")) as unknown[] | undefined) ?? [];
@@ -30,7 +30,7 @@ export async function dumpName(context: string): Promise<RegExp> {
 /** A context's dump directory, spec.dumps.dir, resolved against the project. */
 export async function dumpDir(context: string): Promise<string> {
   const dir = await get(`${context}/database`, "spec.dumps.dir");
-  return isAbsolute(dir) ? dir : join(projectDir, dir);
+  return configPath(`${context}/database`, dir);
 }
 
 /** Where a context's dumps are fetched from, spec.dumps.from: "host:dir" over ssh, or a directory. */
@@ -43,7 +43,7 @@ export async function dumpSource(context: string): Promise<DumpSource> {
   const from = await getOptional(`${context}/database`, "spec.dumps.from");
   if (!from) die(3, `context '${context}' has no dumps to fetch (spec.dumps.from in .wannabe/${context}/database.yaml)`);
   const remote = /^([^/:]+):(.*)$/.exec(from);
-  return remote ? { host: remote[1], dir: remote[2] } : { dir: isAbsolute(from) ? from : join(projectDir, from) };
+  return remote ? { host: remote[1], dir: remote[2] } : { dir: configPath(`${context}/database`, from) };
 }
 
 /** The dump names at a source matching the pattern, newest first: names sort by their timestamp. */

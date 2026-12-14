@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { children, contexts, describe, descend, DOCS, type Env, isDirectory, locate, pluginHeader, TOPICS } from "./project.ts";
 import { selfUsage } from "./self.ts";
+import { contextList, sources } from "./config.ts";
 
 const pad = (text: string, width: number) => text.padEnd(width);
 
@@ -106,7 +107,11 @@ export function helped(env: Env, args: string[]): string {
   if (rel) return [`wannabe ${words.join(" ")} — commands:`, ...tree(env, rel, "  "), ...groupReadmes(env, rel).flatMap((text) => ["", text])].join("\n");
 
   const project = env.project
-    ? [`Project: ${env.project}`, `Contexts: ${contexts(env).join(" ")}`]
+    ? [
+        `Project: ${env.project}`,
+        `Contexts: ${contextList(env.wannabeDir!).map((c) => (c.label ? `${c.name} (${c.label})` : c.name)).join(" ")}`,
+        ...sources(env.wannabeDir!).broken.map((link) => `Broken include: ${link.label} points to ${link.target}, which is not a folder`),
+      ]
     : ["No project here: commands run inside a directory holding .wannabe/, or below one."];
   return [
     "wannabe — say what you want to be true of an environment, one small step at a time.",
