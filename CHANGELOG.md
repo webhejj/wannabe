@@ -14,6 +14,12 @@ First version, used for one application's releases and test deployments.
 - Secrets: `.wannabe/secrets.yaml` names them and never holds them; a value comes from `WANNABE_SECRET_<NAME>`, the
   secret's own command, or the computer's secret store (Keychain, libsecret, Credential Manager, through
   `Bun.secrets`). `secret stored` · `checked` · `forgotten`, and `getSecret()` for plugins.
+- Secrets in the app's environment: `spec.env` in app.yaml, a value being a string or `{ secret: <name> }`, set
+  for the app by `app running` and `app reloaded`. A missing or undeclared secret stops them before anything starts. `secret stored --pasted` takes the value from
+  the clipboard; `secret generated` makes a random one, its length and characters chosen with `--length` and
+  `--chars`. The store keeps a project's secrets under
+  `metadata.name` from secrets.yaml, not the folder's name, so two projects in folders of the same name no longer
+  share them, and a secret still under the folder's name is moved the first time it is read; `secret checked` also says which `spec.env` entries use each secret.
 - `docker pushed` signs in to the registry named in `spec.registry` with two secrets, through a scratch Docker
   configuration for that push, instead of needing a Docker login on the computer.
 - `app running` · `ready` · `reloaded` · `stopped` · `errors`: run the application on the developer's computer

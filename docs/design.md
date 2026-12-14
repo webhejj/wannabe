@@ -96,4 +96,5 @@ disappear. For applications that will never run on one, wannabe is the permanent
 1. How plugins from outside a project and outside wannabe are installed, versioned and pinned per project.
 2. Trusting a project before running its plugins, as mise asks.
 3. Reading an application's metrics when they sit behind its sign-in.
-4. Secrets for ssh and for HTTP: only `docker pushed` reads them so far, through `lib/secret.ts`.
+4. Secrets on a host, and for ssh and HTTP: so far wannabe hands secrets to a registry sign-in (`docker pushed`) and
+   to an app run on this computer (`spec.env` in app.yaml), through `lib/secret.ts`.
