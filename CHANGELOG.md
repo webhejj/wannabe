@@ -20,6 +20,11 @@ First version, used for one application's releases and test deployments.
   `--chars`. The store keeps a project's secrets under
   `metadata.name` from secrets.yaml, not the folder's name, so two projects in folders of the same name no longer
   share them, and a secret still under the folder's name is moved the first time it is read; `secret checked` also says which `spec.env` entries use each secret.
+- Includes: a symlink in `.wannabe/include/` points to a folder laid out like `.wannabe/`, usually in the infra
+  repository beside the compose files, and wannabe reads its contexts and files as the project's own. Commands
+  still run from the application's checkout; relative paths resolve from the root of the checkout holding the
+  file; `secrets.yaml` copies are added together; state stays with the project. `deployment synced` no longer
+  copies a `.wannabe/` folder to the host.
 - `docker pushed` signs in to the registry named in `spec.registry` with two secrets, through a scratch Docker
   configuration for that push, instead of needing a Docker login on the computer.
 - `app running` · `ready` · `reloaded` · `stopped` · `errors`: run the application on the developer's computer
