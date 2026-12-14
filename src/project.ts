@@ -1,5 +1,6 @@
 import { accessSync, constants, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { contextNames } from "./config.ts";
 
 /** wannabe's own docs, shipped with it: each is a topic of `wannabe helped <topic>`. */
 export const DOCS = join(import.meta.dir, "..", "docs");
@@ -131,10 +132,7 @@ export function describe(path: string): string {
   return usage ? usage.replace(/^wannabe:\s*/, "") : "";
 }
 
-/** Contexts: the directories in .wannabe other than plugins. */
+/** Contexts: the folders in .wannabe/ and the folders it includes, other than plugins/ and include/. */
 export function contexts(env: Env): string[] {
-  if (!env.wannabeDir) return [];
-  return readdirSync(env.wannabeDir)
-    .filter((entry) => entry !== "plugins" && !entry.startsWith(".") && isDirectory(join(env.wannabeDir!, entry)))
-    .sort();
+  return env.wannabeDir ? contextNames(env.wannabeDir) : [];
 }
