@@ -175,6 +175,37 @@ echo '{"image":"registry.example.com/app:7","imagePushed":true}' > build/jib-ima
     expect(readFileSync(join(dir, "checked.ls"), "utf8")).toContain("buildx");
   });
 
+  test("Jib finds the sign-in before a login podman or skopeo left for the same registry", () => {
+    // Keeps what Jib reads first, and what the docker command is given afterwards.
+    const dir = scratch({
+      ".wannabe/docker.yaml": DOCKER.replace("pushTasks: [jib]", "image: registry.example.com/app\n  pushed:\n    - [./gradlew, jib]"),
+      gradlew: `#!/bin/sh\ncp "$XDG_RUNTIME_DIR/containers/auth.json" seen.json\ncat "$XDG_RUNTIME_DIR/bus" > seen.bus\necho "$XDG_RUNTIME_DIR" > seen.dir\n`,
+      ".gitignore": "seen.*\n",
+    });
+    git(dir, "init", "-q");
+    git(dir, "add", ".");
+    git(dir, "commit", "-q", "-m", "app");
+    const bin = scratch({ docker: `#!/bin/sh\necho "$XDG_RUNTIME_DIR" > "${dir}/seen.after"\n` });
+    const login = (user: string) => ({ auth: Buffer.from(user).toString("base64") });
+    const own = scratch({
+      "containers/auth.json": JSON.stringify({ credsStore: "x", auths: { "registry.example.com": login("admin:old"), "x.io": login("me:x") } }),
+      bus: "socket",
+    });
+    const run = wannabe(dir, ["docker", "pushed"], "wannabe", {
+      PATH: `${bin}:${process.env.PATH}`,
+      XDG_RUNTIME_DIR: own,
+      WANNABE_SECRET_REG_USER: "alice",
+      WANNABE_SECRET_REG_PASS: "pw",
+    });
+    expect(run.code).toBe(0);
+    const seen = JSON.parse(readFileSync(join(dir, "seen.json"), "utf8"));
+    expect(seen).toEqual({ auths: { "registry.example.com": login("alice:pw"), "x.io": login("me:x") } });
+    expect(readFileSync(join(dir, "seen.bus"), "utf8")).toBe("socket");
+    expect(existsSync(readFileSync(join(dir, "seen.dir"), "utf8").trim())).toBe(false);
+    expect(readFileSync(join(dir, "seen.after"), "utf8").trim()).toBe(own);
+    expect(existsSync(join(own, "bus"))).toBe(true);
+  });
+
   test("a missing secret stops the push and says how to store it", () => {
     const run = wannabe(project(), ["docker", "pushed"], "wannabe", { WANNABE_SECRET_REG_USER: "alice", WANNABE_SECRET_STORE: scratch() });
     expect(run.code).toBe(1);
