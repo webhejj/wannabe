@@ -61,6 +61,8 @@ if (local) await requireRegistryOf(local.image);
 else if (image) await requireRegistryOf(image);
 
 const registry = await getOptional("docker", "spec.registry.host");
+/** The sign-in for wannabe's own docker command after spec.pushed, whose tool was given another. */
+let checkConfig: string | undefined;
 if (registry) {
   const usernameSecret = await getOptional("docker", "spec.registry.usernameSecret");
   const passwordSecret = await getOptional("docker", "spec.registry.passwordSecret");
@@ -69,7 +71,11 @@ if (registry) {
   else {
     // Jib and other tools read only the auths; the docker command needs its own directories and no credsStore.
     const options = { dockerCli: Boolean(local) || build.kind === "dockerfile" };
-    process.env.DOCKER_CONFIG = registryConfig(registry, await getSecret(usernameSecret), await getSecret(passwordSecret), options);
+    const username = await getSecret(usernameSecret);
+    const password = await getSecret(passwordSecret);
+    // Both are made before DOCKER_CONFIG changes, as each starts from the user's own configuration.
+    if (build.kind === "commands" && !local) checkConfig = registryConfig(registry, username, password, { dockerCli: true });
+    process.env.DOCKER_CONFIG = registryConfig(registry, username, password, options);
     say(`Signing in to ${registry} with the secrets '${usernameSecret}' and '${passwordSecret}' for this push`);
   }
 }
@@ -107,6 +113,7 @@ if (local) {
     console.log(tag);
     process.exit(0);
   }
+  if (checkConfig) process.env.DOCKER_CONFIG = checkConfig;
   const inspected = capture(["docker", "buildx", "imagetools", "inspect", reference]);
   if (inspected.code !== 0) {
     say(inspected.stderr.trim());

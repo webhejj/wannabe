@@ -28,7 +28,7 @@ First version, used for one application's releases and test deployments.
 - `database sql applied` · `package applied`: SQL files in the order given, or a directory's in file-name order, each with
   `ON_ERROR_STOP=1`, stopping at the first failing file and naming the ones not run.
 - A Dockerfile build: `.wannabe/docker.yaml` with `spec.dockerfile` and `spec.image` builds with `docker buildx`, with
-  a `YYYYMMDD_HHMMSS` tag and the commit as a label.
+  a `YYYYMMDD_HHMMSS` tag, in UTC, and the commit as a label.
 - `docker built`: builds the image into this computer's Docker, from the Dockerfile or with `spec.built`.
   `docker pushed` pushes that build when it is of the current commit; otherwise it builds and pushes in one step,
   as before. Every build is recorded in `.wannabe/.state/image.json`, which `deployment pinned` reads.

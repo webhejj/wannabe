@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 // wannabe: [--dry-run] — build the image into this computer's Docker; prints the tag
 //
-// Names the image spec.image with a tag of the time of the build, YYYYMMDD_HHMMSS, and builds it as
+// Names the image spec.image with a tag of the time of the build, YYYYMMDD_HHMMSS in UTC, and builds it as
 // .wannabe/docker.yaml says:
 // - spec.dockerfile: docker buildx build --load, labelled with the commit. With spec.built in .wannabe/build.yaml,
 //   refuses unless app built ran on this commit and its outputs are unchanged.

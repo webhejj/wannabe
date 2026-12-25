@@ -23,7 +23,7 @@ with nothing to do answers 3 and is skipped, so every project runs the same two 
 ## Two builders
 
 `.wannabe/docker.yaml` names one. Either way `spec.image` names the image, and wannabe picks the tag: the time of
-the build (`YYYYMMDD_HHMMSS`).
+the build (`YYYYMMDD_HHMMSS`, UTC).
 
 - **A Dockerfile.** `spec.dockerfile` says which. `docker built` runs `docker buildx build --load`, and labels the
   image with the commit.

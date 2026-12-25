@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { newTag } from "../lib/image.ts";
 import { git, logged, releaseProject, state, wannabe, write } from "./helpers.ts";
 
 /** An image tool that logs its arguments to TOOL_LOG, as Jib or ko would take them. */
@@ -19,6 +20,17 @@ function commands(spec: string) {
 
 const BUILT = "  built:\n    - [tool, build, --image, '{image}', --tag, '{tag}']\n";
 const PUSHED = "  pushed:\n    - [tool, push, --image, '{image}']\n";
+
+describe("the tag", () => {
+  test("is the time in UTC, and keeps its order over the end of daylight saving", () => {
+    expect(newTag(false, new Date("2026-01-31T09:05:07.123Z"))).toBe("20260131_090507");
+    expect(newTag(true, new Date("2026-01-31T10:05:07+01:00"))).toBe("20260131_090507-dirty");
+    // 02:30 twice in Budapest on 2026-10-25, an hour apart.
+    const first = newTag(false, new Date("2026-10-25T02:30:00+02:00"));
+    const second = newTag(false, new Date("2026-10-25T02:30:00+01:00"));
+    expect(second > first).toBe(true);
+  });
+});
 
 describe("an image built by commands", () => {
   test("docker built runs spec.built with wannabe's image and tag, checks Docker has it, and records it", () => {
