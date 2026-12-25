@@ -125,10 +125,13 @@ export async function imageName(): Promise<string> {
   return image;
 }
 
-/** A tag for a build now: YYYYMMDD_HHMMSS, local time, with -dirty for a dirty one. */
+/**
+ * A tag for a build now: YYYYMMDD_HHMMSS, in UTC, with -dirty for a dirty one. Local time would repeat an hour when
+ * daylight saving ends, and give a later build an earlier tag.
+ */
 export function newTag(dirty: boolean, now = new Date()): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  const time = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+  // 2026-01-31T09:05:07.123Z is 20260131_090507.
+  const time = now.toISOString().slice(0, 19).replace(/[-:]/g, "").replace("T", "_");
   return dirty ? `${time}-dirty` : time;
 }
 

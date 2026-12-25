@@ -146,6 +146,35 @@ echo '{"image":"registry.example.com/app:7","imagePushed":true}' > build/jib-ima
     expect(readFileSync(join(dir, "seen.ls"), "utf8")).toContain("cli-plugins");
   });
 
+  test("after a push by commands, checks the registry with a sign-in the docker command can use", () => {
+    const dir = scratch({
+      ".wannabe/docker.yaml": DOCKER.replace("pushTasks: [jib]", "image: registry.example.com/app\n  pushed:\n    - [./gradlew, jib]"),
+      gradlew: GRADLEW,
+      ".gitignore": "seen.*\nchecked.*\nbuild/\n",
+    });
+    git(dir, "init", "-q");
+    git(dir, "add", ".");
+    git(dir, "commit", "-q", "-m", "app");
+    const bin = scratch({
+      docker: `#!/bin/sh\ncp "$DOCKER_CONFIG/config.json" "${dir}/checked.json"\nls "$DOCKER_CONFIG" > "${dir}/checked.ls"\n`,
+    });
+    const own = scratch({ "config.json": JSON.stringify({ credsStore: "desktop", currentContext: "x" }), "contexts/meta/x": "", "buildx/current": "" });
+    const run = wannabe(dir, ["docker", "pushed"], "wannabe", {
+      PATH: `${bin}:${process.env.PATH}`,
+      DOCKER_CONFIG: own,
+      WANNABE_SECRET_REG_USER: "alice",
+      WANNABE_SECRET_REG_PASS: "pw",
+    });
+    expect(run.code).toBe(0);
+    // The tool keeps the user's credsStore, for the other registries it reads from.
+    expect(JSON.parse(readFileSync(join(dir, "seen.json"), "utf8")).credsStore).toBe("desktop");
+    const checked = JSON.parse(readFileSync(join(dir, "checked.json"), "utf8"));
+    expect(checked.credsStore).toBeUndefined();
+    expect(Buffer.from(checked.auths["registry.example.com"].auth, "base64").toString()).toBe("alice:pw");
+    expect(readFileSync(join(dir, "checked.ls"), "utf8")).toContain("contexts");
+    expect(readFileSync(join(dir, "checked.ls"), "utf8")).toContain("buildx");
+  });
+
   test("a missing secret stops the push and says how to store it", () => {
     const run = wannabe(project(), ["docker", "pushed"], "wannabe", { WANNABE_SECRET_REG_USER: "alice", WANNABE_SECRET_STORE: scratch() });
     expect(run.code).toBe(1);

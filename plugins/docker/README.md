@@ -12,7 +12,7 @@ The application's image: built into this computer's Docker, then pushed to its r
 `.wannabe/docker.yaml`, read by both commands. [images.md](../../docs/images.md) explains how the build, the
 registry and the host fit together.
 
-wannabe names every image it builds: `spec.image` and a tag it picks, the time of the build (`YYYYMMDD_HHMMSS`),
+wannabe names every image it builds: `spec.image` and a tag it picks, the time of the build (`YYYYMMDD_HHMMSS`, UTC),
 with `-dirty` for a dirty build, a [check build](../../docs/concepts.md#check-builds-and-release-builds) of
 uncommitted work. The image is built one of two ways.
 
