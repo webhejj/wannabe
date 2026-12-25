@@ -30,7 +30,7 @@ import {
   tagOf,
 } from "../../lib/image.ts";
 import { capture, die, getOptional, parseArgs, projectDir, run, say } from "../../lib/plugin.ts";
-import { registryConfig } from "../../lib/registry.ts";
+import { registryConfig, registryRuntimeDir } from "../../lib/registry.ts";
 import { getSecret } from "../../lib/secret.ts";
 import { dirtyBetween, tree } from "../../lib/tree.ts";
 
@@ -63,6 +63,7 @@ else if (image) await requireRegistryOf(image);
 const registry = await getOptional("docker", "spec.registry.host");
 /** The sign-in for wannabe's own docker command after spec.pushed, whose tool was given another. */
 let checkConfig: string | undefined;
+const ownRuntimeDir = process.env.XDG_RUNTIME_DIR;
 if (registry) {
   const usernameSecret = await getOptional("docker", "spec.registry.usernameSecret");
   const passwordSecret = await getOptional("docker", "spec.registry.passwordSecret");
@@ -76,6 +77,8 @@ if (registry) {
     // Both are made before DOCKER_CONFIG changes, as each starts from the user's own configuration.
     if (build.kind === "commands" && !local) checkConfig = registryConfig(registry, username, password, { dockerCli: true });
     process.env.DOCKER_CONFIG = registryConfig(registry, username, password, options);
+    // Jib asks the logins of podman and skopeo before DOCKER_CONFIG.
+    if (!options.dockerCli) process.env.XDG_RUNTIME_DIR = registryRuntimeDir(registry, username, password);
     say(`Signing in to ${registry} with the secrets '${usernameSecret}' and '${passwordSecret}' for this push`);
   }
 }
@@ -113,7 +116,11 @@ if (local) {
     console.log(tag);
     process.exit(0);
   }
-  if (checkConfig) process.env.DOCKER_CONFIG = checkConfig;
+  if (checkConfig) {
+    process.env.DOCKER_CONFIG = checkConfig;
+    if (ownRuntimeDir === undefined) delete process.env.XDG_RUNTIME_DIR;
+    else process.env.XDG_RUNTIME_DIR = ownRuntimeDir;
+  }
   const inspected = capture(["docker", "buildx", "imagetools", "inspect", reference]);
   if (inspected.code !== 0) {
     say(inspected.stderr.trim());
