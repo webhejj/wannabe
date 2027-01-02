@@ -5,9 +5,10 @@
  * Reads .wannabe/<context>/database.yaml. The project says how to reach its tools (spec.psql, spec.flyway);
  * wannabe keeps the rules that hold for any project.
  */
-import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { hasConfig, readValue } from "../src/config.ts";
+import type { DumpSource } from "./dump-source.ts";
 import { capture, commandName, configPath, die, get, getOptional, projectDir, say, wannabeDir } from "./plugin.ts";
 
 /** Exit 3 unless the context's database.yaml allows this command, with the context's own reason when it has one. */
@@ -33,31 +34,9 @@ export async function dumpDir(context: string): Promise<string> {
   return configPath(`${context}/database`, dir);
 }
 
-/** Where a context's dumps are fetched from, spec.dumps.from: "host:dir" over ssh, or a directory. */
-export interface DumpSource {
-  host?: string;
-  dir: string;
-}
-
-export async function dumpSource(context: string): Promise<DumpSource> {
-  const from = await getOptional(`${context}/database`, "spec.dumps.from");
-  if (!from) die(3, `context '${context}' has no dumps to fetch (spec.dumps.from in .wannabe/${context}/database.yaml)`);
-  const remote = /^([^/:]+):(.*)$/.exec(from);
-  return remote ? { host: remote[1], dir: remote[2] } : { dir: configPath(`${context}/database`, from) };
-}
-
 /** The dump names at a source matching the pattern, newest first: names sort by their timestamp. */
-export function sourceDumps(source: DumpSource, name: RegExp): string[] {
-  let names: string[];
-  if (source.host) {
-    const listing = capture(["ssh", source.host, `ls '${source.dir}'`]);
-    if (listing.code !== 0) die(1, `cannot list ${source.host}:${source.dir}: ${listing.stderr.trim()}`);
-    names = listing.stdout.split("\n");
-  } else {
-    if (!existsSync(source.dir)) die(1, `${source.dir} not found`);
-    names = readdirSync(source.dir);
-  }
-  return names.filter((n) => name.test(n)).sort().reverse();
+export async function sourceDumps(source: DumpSource, name: RegExp): Promise<string[]> {
+  return (await source.names()).filter((n) => name.test(n)).sort().reverse();
 }
 
 /** The dumps in a directory matching the pattern, newest first. Read from the directory, never from ls output. */
@@ -78,7 +57,7 @@ export function complete(path: string, name = path): boolean {
  * Leaves a complete copy of the named dump in dir and returns true, or leaves nothing and returns false. A dump
  * already there is kept when complete; a fetched one is checked before it takes the name.
  */
-export function fetchDump(source: DumpSource, file: string, dir: string): boolean {
+export async function fetchDump(source: DumpSource, file: string, dir: string): Promise<boolean> {
   const target = join(dir, file);
   if (existsSync(target)) {
     if (complete(target)) {
@@ -91,15 +70,13 @@ export function fetchDump(source: DumpSource, file: string, dir: string): boolea
   mkdirSync(dir, { recursive: true });
   const part = `${target}.part`;
   rmSync(part, { force: true });
-  if (source.host) {
-    say(`Fetching ${file} from ${source.host}`);
-    const copy = Bun.spawnSync(["scp", "-q", `${source.host}:${source.dir}/${file}`, part], { stdio: ["ignore", 2, 2] });
-    if (copy.exitCode !== 0) die(1, `scp failed for ${file}`);
-  } else {
-    say(`Copying ${file} from ${source.dir}`);
-    copyFileSync(join(source.dir, file), part);
-  }
-  if (complete(part, file)) {
+  // A download that fails ends the command on the spot; its .part file goes too.
+  const cleanUp = () => rmSync(part, { force: true });
+  process.once("exit", cleanUp);
+  say(`Fetching ${file} from ${source.where}`);
+  const unchanged = await source.download(file, part);
+  process.off("exit", cleanUp);
+  if (unchanged && complete(part, file)) {
     renameSync(part, target);
     return true;
   }

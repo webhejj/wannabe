@@ -58,10 +58,56 @@ spec:
 | `spec.flyway`         | `flyway …`                                       | How Flyway is run against the context's database, as a list. wannabe adds the Flyway command: `migrate`, `info`, `validate`, `repair`                                                                    |
 | `spec.dumps.dir`      | `restored`, `dump fetched` (as `--to`)           | Where the context's dumps are kept, relative to the root of the checkout holding this file ([includes](../../docs/config.md#includes))                                                                                                                                                                 |
 | `spec.dumps.name`     | `restored`, `dump fetched`                       | A regular expression a dump's file name must match. Names sort by their timestamp, so the newest is the last by name. A copy that is not dated, such as a `-latest` file, must not match                 |
-| `spec.dumps.from`     | `dump fetched` (as `--from`)                     | Where the context's dumps are fetched from: `host:dir` over ssh, or a directory                                                                                                                        |
+| `spec.dumps.from`     | `dump fetched` (as `--from`)                     | Where the context's dumps are fetched from: `host:dir` over ssh, a directory, or an [object store](#dumps-in-an-object-store), `s3` or `azure`                                                                 |
 | `spec.dumps.maxTries` | `dump fetched`                                   | How many of the newest dumps to try when the newest is incomplete; 4 when left out                                                                                                                     |
 | `spec.allow`          | every command that changes something             | The commands allowed to change this context, named within the `database` group: `restored`, `dump fetched`. Anything else answers with exit code 3                                                     |
 | `spec.otherwise`      | the same                                         | Who does it instead, or why not: the message of that exit code 3                                                                                                                                       |
+
+### Dumps in an object store
+
+`spec.dumps.from` can name an S3-compatible bucket or an Azure Blob Storage container instead. Nothing has to be
+installed for it, and the computer needs no ssh access. Moving from one to another is a change of this block alone.
+
+```yaml
+# S3: AWS, or a gateway such as MinIO or versitygw
+  dumps:
+    from:
+      s3:
+        endpoint: http://storage.example.com:9000
+        bucket: backups
+        prefix: myapp
+        accessKeySecret: dumps-access-key
+        secretKeySecret: dumps-secret-key
+```
+
+```yaml
+# Azure Blob Storage
+  dumps:
+    from:
+      azure:
+        container: https://example.blob.core.windows.net/backups
+        prefix: myapp
+        sasSecret: dumps-sas
+```
+
+| Field                                      | Meaning                                                                                                                   |
+|--------------------------------------------|---------------------------------------------------------------------------------------------------------------------------|
+| `s3.endpoint`                              | The store's address, `http://` or `https://`. The bucket is added to its path (path-style)                                |
+| `s3.bucket`                                | The bucket                                                                                                                |
+| `s3.region`                                | The region requests are signed for; `us-east-1` when left out, which most gateways expect                                 |
+| `s3.accessKeySecret`, `s3.secretKeySecret` | The names of two [secrets](../secret/README.md#secretsyaml), not their values: the access key ID and its secret key       |
+| `azure.container`                          | The container's address, without a token. `https://` only, as the token is part of each request's address                 |
+| `azure.sasSecret`                          | The name of a secret holding a SAS token, the part after the `?`. It needs the read and list permissions on the container |
+| `prefix`, in both                          | The folder the dumps are in; the top of the bucket or container when left out. Folders below it are not looked in         |
+
+- On a computer without a secret store, such as a headless server, each secret comes from its environment variable,
+  `WANNABE_SECRET_DUMPS_ACCESS_KEY` for `dumps-access-key`, or from the secret's `command`.
+- A key that can only list and read the dumps is enough. Give it nothing more.
+- Over `http://` the secret key is not sent, but the dump crosses the network readable: only on a network you trust.
+- A failed connection or sign-in, or a download that breaks off, ends the command. Only a dump that is itself
+  incomplete makes it try the one before.
+- A dry run lists the store too, so it needs the secrets, and runs a secret's `command`.
+- Azure is tested against its emulator, Azurite, and not yet against a real storage account.
 
 The commands:
 

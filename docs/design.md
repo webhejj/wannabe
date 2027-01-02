@@ -93,6 +93,12 @@ disappear. For applications that will never run on one, wannabe is the permanent
 - **Bun and TypeScript.** One runtime that starts fast enough for completion on every Tab, reads YAML and
   JSON without extra packages, runs the tests, and compiles to a single binary. Compose files are read as YAML
   and edited one line at a time, so their comments and quoting survive.
+- **Dumps come over HTTP from S3 and Azure, spoken directly.** Fetching needs a listing and a download. Both stores
+  answer a GET for each, and differ only in how it is authorized: a signature for S3, a token in the address for
+  Azure. rclone does both, but every computer would need it and a second place for credentials. A plain URL with a
+  token has no standard listing, so the newest dump could not be picked, nor the one before it tried. S3 requests
+  are signed in `lib/dump-source.ts`, not by Bun's S3 client, which adds an `AWS_SESSION_TOKEN` from the
+  environment to configured keys and unpacks objects stored with `Content-Encoding: gzip`.
 - **Plugins are executables, not modules.** A command can be written in anything; the shipped ones are
   TypeScript run by Bun, and a project's may be a shell script.
 
@@ -101,5 +107,6 @@ disappear. For applications that will never run on one, wannabe is the permanent
 1. How plugins from outside a project and outside wannabe are installed, versioned and pinned per project.
 2. Trusting a project before running its plugins, as mise asks.
 3. Reading an application's metrics when they sit behind its sign-in.
-4. Secrets on a host, and for ssh and HTTP: so far wannabe hands secrets to a registry sign-in (`docker pushed`) and
-   to an app run on this computer (`spec.env` in app.yaml), through `lib/secret.ts`.
+4. Secrets on a host, and for ssh: so far wannabe hands secrets to a registry sign-in (`docker pushed`), to an app
+   run on this computer (`spec.env` in app.yaml) and to the store dumps are fetched from (`spec.dumps.from` in
+   database.yaml), through `lib/secret.ts`.

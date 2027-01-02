@@ -1,12 +1,14 @@
 #!/usr/bin/env bun
 // wannabe: --from <context> --to <context> [--file <name>] [--dry-run] — fetch a complete dump of one context's database into another's dump directory; prints its path
 //
-// Lists spec.dumps.from in the --from context's database.yaml ("host:dir" over ssh, or a directory) for
-// names matching spec.dumps.name, and copies the newest into spec.dumps.dir of the --to context, which
-// must allow "dump fetched". Every copy is checked (gzip -t for .gz) before it takes its name, so an
-// incomplete dump is never left there. Without --file, an incomplete newest dump falls back to the one
-// before, up to spec.dumps.maxTries (4); with --file, it fails instead.
-import { dumpDir, dumpName, dumpSource, fetchDump, requireAllowed, shown, sourceDumps } from "../../../lib/database.ts";
+// Lists spec.dumps.from in the --from context's database.yaml ("host:dir" over ssh, a directory, an S3 bucket
+// or an Azure container) for names matching spec.dumps.name, and copies the newest into spec.dumps.dir of the
+// --to context, which must allow "dump fetched". Every copy is checked (gzip -t for .gz) before it takes its
+// name, so an incomplete dump is never left there. Without --file, an incomplete newest dump falls back to the
+// one before, up to spec.dumps.maxTries (4); with --file, it fails instead. A dry run lists the source too, so
+// it needs the same access and secrets.
+import { dumpDir, dumpName, fetchDump, requireAllowed, shown, sourceDumps } from "../../../lib/database.ts";
+import { dumpSource } from "../../../lib/dump-source.ts";
 import { die, getOptional, parseArgs, say } from "../../../lib/plugin.ts";
 
 const args = parseArgs(process.argv.slice(2), { options: ["--file"] });
@@ -16,7 +18,7 @@ await requireAllowed(to);
 const source = await dumpSource(from);
 const name = await dumpName(from);
 const dir = await dumpDir(to);
-const where = source.host ? `${source.host}:${source.dir}` : source.dir;
+const { where } = source;
 
 let candidates: string[];
 const file = args.values["--file"];
@@ -25,7 +27,7 @@ if (file) {
   candidates = [file];
 } else {
   const maxTries = Number((await getOptional(`${from}/database`, "spec.dumps.maxTries")) ?? 4);
-  candidates = sourceDumps(source, name).slice(0, maxTries);
+  candidates = (await sourceDumps(source, name)).slice(0, maxTries);
   if (candidates.length === 0) die(1, `no dump matching ${name.source} in ${where}`);
 }
 
@@ -36,7 +38,7 @@ if (args.dryRun) {
 }
 
 for (const candidate of candidates) {
-  if (fetchDump(source, candidate, dir)) {
+  if (await fetchDump(source, candidate, dir)) {
     console.log(shown(`${dir}/${candidate}`));
     process.exit(0);
   }
