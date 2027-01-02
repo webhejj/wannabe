@@ -228,13 +228,21 @@ export async function secretEnv(context: string, dryRun: boolean): Promise<Recor
   return vars;
 }
 
-/** Who uses each secret: the spec.env entries of every context's app.yaml, and docker.yaml's registry sign-in. */
+/**
+ * Who uses each secret: every context's spec.env in app.yaml and dump source in database.yaml, and docker.yaml's
+ * registry sign-in.
+ */
 export async function secretUsers(): Promise<Map<string, string[]>> {
   const users = new Map<string, string[]>();
   const add = (secret: string, user: string) => users.set(secret, [...(users.get(secret) ?? []), user]);
   for (const context of contextNames(wannabeDir)) {
-    if (!hasConfig(wannabeDir, `${context}/app`)) continue;
-    for (const { variable, secret } of await envEntries(context)) if (secret) add(secret, `${context}/app.yaml ${variable}`);
+    if (hasConfig(wannabeDir, `${context}/app`)) {
+      for (const { variable, secret } of await envEntries(context)) if (secret) add(secret, `${context}/app.yaml ${variable}`);
+    }
+    for (const field of ["s3.accessKeySecret", "s3.secretKeySecret", "azure.sasSecret"]) {
+      const secret = await readValue(wannabeDir, `${context}/database`, `spec.dumps.from.${field}`);
+      if (typeof secret === "string") add(secret, `${context}/database.yaml dumps`);
+    }
   }
   for (const field of ["usernameSecret", "passwordSecret"]) {
     const secret = await readValue(wannabeDir, "docker", `spec.registry.${field}`);

@@ -66,3 +66,6 @@ First version, used for one application's releases and test deployments.
   their `## For agents` sections, gathered by `wannabe helped agents`.
 - `spec.sameImage` in deployment.yaml: other services that run the service's image (a worker, a one-shot
   migration), which `deployment pinned` pins and `running` and `stopped` start and stop with it.
+- Dumps from an object store: `spec.dumps.from` in database.yaml takes an `s3` or `azure` mapping besides `host:dir`
+  and a directory, so `database dump fetched` needs no ssh access. Credentials are secrets, which `secret checked`
+  lists as used by it. A download that fails no longer leaves its `.part` file.

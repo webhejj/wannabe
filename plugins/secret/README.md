@@ -1,8 +1,8 @@
 # secret
 
 The secrets a project needs, kept outside it: in the environment, a command such as a password manager's, or this
-computer's secret store. wannabe hands them to what needs them: the app it runs and a registry sign-in. No command
-prints a value.
+computer's secret store. wannabe hands them to what needs them: the app it runs, a registry sign-in and
+an object store holding database dumps. No command prints a value.
 
 | Command            | What it does                                                                           |
 |--------------------|----------------------------------------------------------------------------------------|
